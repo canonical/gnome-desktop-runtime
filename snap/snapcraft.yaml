@@ -105,6 +105,13 @@ parts:
       # gdm-packages
       - xwayland
       - gdm3
+      # Ships /usr/share/gdm/greeter/autostart/xbrlapi.desktop
+      # (Exec=xbrlapi -q), the greeter-side X11 braille autostart.
+      # core-base-desktop stages the
+      # xbrlapi binary itself, but its hook 002.9 redirects the whole
+      # /usr/share/gdm tree into this snap, so the greeter autostart entry
+      # must be payload here for greeter braille to match a stock desktop.
+      - xbrlapi
       - libgl1-mesa-dri
       - rust-coreutils
       - zenity
