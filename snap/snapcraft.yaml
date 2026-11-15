@@ -76,6 +76,20 @@ parts:
       - -usr/lib/systemd/user/xdg-document-portal.service
       - -usr/lib/systemd/user/xdg-permission-store.service
       - -usr/lib/systemd/user/tinysparql-xdg-portal-3.service
+      # The pipewire snap owns the audio daemons (pipewire, pipewire-pulse,
+      # wireplumber) and ships its own copies of these units. The content
+      # snap's copies are pre-snap leftovers: the session wrapper exposes
+      # this directory to the host user manager, so keeping them would let
+      # `systemctl --user start pipewire` (or any component that starts the
+      # unit by name) run the wrong unit, whose ExecStart binaries are not
+      # on the host rootfs. Keep only the libraries/configs/clients here.
+      - -usr/lib/systemd/user/pipewire.service
+      - -usr/lib/systemd/user/pipewire.socket
+      - -usr/lib/systemd/user/pipewire-pulse.service
+      - -usr/lib/systemd/user/pipewire-pulse.socket
+      - -usr/lib/systemd/user/wireplumber.service
+      - -usr/lib/systemd/user/wireplumber@.service
+      - -usr/lib/systemd/user/filter-chain.service
       - -usr/share/dbus-1/services/org.freedesktop.ColorHelper.service
       - -usr/share/dbus-1/services/org.freedesktop.IBus.service
       - -usr/share/dbus-1/services/org.freedesktop.portal.IBus.service
