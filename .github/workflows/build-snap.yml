@@ -22,6 +22,15 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      - name: Stamp version from git
+        # The committed version is a placeholder ("0.1"); stamp the real
+        # one from the checkout so `snap list` in a booted image says
+        # which build it is. On the runner, not in override-build: git in
+        # the LXD build instance is unreliable for worktrees.
+        run: |
+          v="$(git rev-parse --short HEAD)"
+          sed -i "s/^version: .*/version: \"$(date -u +%Y%m%d)+git${v}\"/" snap/snapcraft.yaml
+          grep -n '^version:' snap/snapcraft.yaml
       - uses: snapcore/action-build@v1
         id: snapcraft
         with:
