@@ -21,7 +21,7 @@ jobs:
             suffix: "-arm64"
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Stamp version from git
         # The committed version is a placeholder ("0.1"); stamp the real
         # one from the checkout so `snap list` in a booted image says
@@ -47,7 +47,7 @@ jobs:
                  --title "desktop/26 latest snap" \
                  --notes "Rolling latest desktop/26 snap build; assets are replaced on every green build."
           gh release upload desktop-26-latest "gnome-desktop-runtime${{ matrix.suffix }}.snap" -R "$GITHUB_REPOSITORY" --clobber
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: snap${{ matrix.suffix }}
           path: "gnome-desktop-runtime${{ matrix.suffix }}.snap"
