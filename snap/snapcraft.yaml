@@ -158,6 +158,10 @@ parts:
       - gnome-shell-extension-ubuntu-dock
       - gnome-shell-extension-ubuntu-tiling-assistant
       - gnome-control-center
+      # The OpenVPN auth dialog (the nm-openvpn-client part) links the
+      # GTK3 libnma; g-c-c itself only uses libnma-gtk4, which comes in
+      # transitively with gnome-control-center.
+      - libnma0
       - gnome-keyring
       - spice-vdagent
       - xdg-desktop-portal
@@ -303,6 +307,48 @@ parts:
           > "$pixbuf_cache"
       test -s "$pixbuf_cache"
       touch -d "2099-01-01" "$pixbuf_cache"
+
+  # The client side of the NetworkManager OpenVPN plugin: the metadata
+  # file libnm scans, the thin libnm plugin, its GTK4 editor dialog (used
+  # by the GTK4 Settings app) and the GTK3 auth dialog the shell spawns
+  # when the connection asks for credentials. The network-manager snap
+  # ships only the service side (nm-openvpn-service, openvpn, its own
+  # layout-bound copy of the metadata), which a confined session app
+  # cannot see, and it does not ship the editor or the auth dialog at
+  # all: those come from network-manager-openvpn-gnome. Shipping them
+  # here keeps the plugin next to the Settings binary and libnm it is
+  # loaded into, the same way stock Ubuntu splits the service package
+  # from the -gnome GUI package.
+  nm-openvpn-client:
+    plugin: nil
+    build-packages:
+      - dpkg
+    override-build: |
+      set -eu
+      cd "${CRAFT_PART_BUILD}"
+      # Extract only. The packages' dependencies (network-manager,
+      # openvpn) belong to the network-manager snap; installing them here
+      # would stage a second NetworkManager daemon into the content snap.
+      apt-get update
+      apt-get download network-manager-openvpn network-manager-openvpn-gnome
+      rm -rf "${CRAFT_PART_INSTALL}"
+      mkdir -p "${CRAFT_PART_INSTALL}"
+      for deb in network-manager-openvpn_*.deb network-manager-openvpn-gnome_*.deb; do
+        dpkg --extract "${deb}" "${CRAFT_PART_INSTALL}"
+      done
+      cd "${CRAFT_PART_INSTALL}"
+      # The service program, its helper, the GTK3 editor (nothing in this
+      # image runs a GTK3 connection editor) and the packaging metadata
+      # stay out: the network-manager snap owns the service side.
+      rm -rf usr/libexec/nm-openvpn-service \
+             usr/libexec/nm-openvpn-service-openvpn-helper \
+             "usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}/NetworkManager/libnm-vpn-plugin-openvpn-editor.so" \
+             usr/lib/sysusers.d usr/lib/tmpfiles.d usr/share/dbus-1 \
+             usr/share/doc usr/share/lintian
+      test -f usr/lib/NetworkManager/VPN/nm-openvpn-service.name
+      test -f "usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}/NetworkManager/libnm-vpn-plugin-openvpn.so"
+      test -f "usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}/NetworkManager/libnm-gtk4-vpn-plugin-openvpn-editor.so"
+      test -x usr/libexec/nm-openvpn-auth-dialog
 
   xdg-desktop-portal-patched:
     after:
