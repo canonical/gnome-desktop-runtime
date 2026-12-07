@@ -1,0 +1,502 @@
+Description: Copy referenced certificate files next to the profile
+A profile may refer to its certificates by name instead of embedding
+them. When NM_CERT_PATH is set, the importer and the editor copy each
+file the profile refers to into the certificate directory and record
+the copy instead of the original path, so the connection still works
+when the daemon cannot read the original location (as in the
+network-manager snap, whose daemon runs as root in its own namespace).
+This is opt-in: without the variable the behaviour is unchanged.
+
+diff --git a/Makefile.am b/Makefile.am
+index 5e23aa4..8c3c828 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -144,6 +144,9 @@ properties_cppflags = \
+ noinst_LTLIBRARIES += properties/libnm-vpn-plugin-openvpn-utils.la
+ 
+ properties_libnm_vpn_plugin_openvpn_utils_la_SOURCES = \
++	shared/nm-utils/nm-vpn-plugin-utils.c \
++	shared/nm-utils/nm-vpn-plugin-utils.h \
++	shared/nm-utils/nm-vpn-plugin-macros.h \
+ 	$(shared_sources)
+ 
+ properties_libnm_vpn_plugin_openvpn_utils_la_CPPFLAGS = \
+@@ -158,9 +161,6 @@ properties_libnm_vpn_plugin_openvpn_utils_la_LIBADD = \
+ noinst_LTLIBRARIES += properties/libnm-vpn-plugin-openvpn-core.la
+ 
+ properties_libnm_vpn_plugin_openvpn_core_la_SOURCES = \
+-	shared/nm-utils/nm-vpn-plugin-utils.c \
+-	shared/nm-utils/nm-vpn-plugin-utils.h \
+-	shared/nm-utils/nm-vpn-plugin-macros.h \
+ 	$(plugin_sources)
+ 
+ properties_libnm_vpn_plugin_openvpn_core_la_CPPFLAGS = \
+@@ -313,6 +313,7 @@ EXTRA_DIST += \
+ 	properties/tests/conf/crl-file.ovpn \
+ 	properties/tests/conf/crl-dir.ovpn \
+ 	properties/tests/conf/tls-inline.ovpn \
++	properties/tests/conf/relative.ovpn \
+ 	properties/tests/conf/tls-inline-ca.pem \
+ 	properties/tests/conf/tls-inline-cert.pem \
+ 	properties/tests/conf/tls-inline-crl-verify-file.pem \
+diff --git a/properties/import-export.c b/properties/import-export.c
+index 0f83862..cfa3de1 100644
+--- a/properties/import-export.c
++++ b/properties/import-export.c
+@@ -701,37 +701,6 @@ inline_blob_construct_path (const char *basename, const char *token)
+ 	return g_build_filename (path, f_filename, NULL);
+ }
+ 
+-static gboolean
+-inline_blob_mkdir_parents (const InlineBlobData *data, const char *filepath, char **out_error)
+-{
+-	gs_free char *dirname = NULL;
+-
+-	g_return_val_if_fail (filepath && filepath[0], FALSE);
+-	g_return_val_if_fail (out_error && !*out_error, FALSE);
+-
+-	dirname = g_path_get_dirname (filepath);
+-	if (NM_IN_STRSET (dirname, "/", "."))
+-		return TRUE;
+-
+-	if (g_file_test (dirname, G_FILE_TEST_IS_DIR))
+-		return TRUE;
+-
+-	if (g_file_test (dirname, G_FILE_TEST_EXISTS)) {
+-		*out_error = g_strdup_printf (_("“%s” is not a directory"), dirname);
+-		return FALSE;
+-	}
+-
+-	if (!inline_blob_mkdir_parents (data, dirname, out_error))
+-		return FALSE;
+-
+-	if (mkdir (dirname, 0755) < 0) {
+-		*out_error = g_strdup_printf (_("cannot create “%s” directory"), dirname);
+-		return FALSE;
+-	}
+-
+-	return TRUE;
+-}
+-
+ static gboolean
+ inline_blob_write_out (const InlineBlobData *data, GError **error)
+ {
+@@ -741,7 +710,7 @@ inline_blob_write_out (const InlineBlobData *data, GError **error)
+ 		gs_free char *err_msg = NULL;
+ 
+ 		/* in test mode we don't create the certificate directory. */
+-		if (!inline_blob_mkdir_parents (data, data->path, &err_msg)) {
++		if (!nmovpn_mkdir_parents (data->path, &err_msg)) {
+ 			g_set_error (error,
+ 			             NMV_EDITOR_PLUGIN_ERROR,
+ 			             NMV_EDITOR_PLUGIN_ERROR_FAILED,
+@@ -941,6 +910,7 @@ do_import (const char *path, const char *contents, gsize contents_len, GError **
+ 		if (NM_IN_STRSET (params[0], NMV_OVPN_TAG_CRL_VERIFY)) {
+ 			const char *file;
+ 			gs_free char *file_free = NULL;
++			gs_free char *file_copy = NULL;
+ 
+ 			if (!args_params_check_nargs_minmax (params, 1, 2, &line_error))
+ 				goto handle_line_error;
+@@ -955,6 +925,10 @@ do_import (const char *path, const char *contents, gsize contents_len, GError **
+ 			if (!g_path_is_absolute (file))
+ 				file = file_free = g_build_filename (default_path, file, NULL);
+ 
++			file_copy = nmovpn_copy_referenced_file (basename, params[0], file);
++			if (file_copy)
++				file = file_copy;
++
+ 			if (params[2])
+ 				setting_vpn_add_data_item (s_vpn, NM_OPENVPN_KEY_CRL_VERIFY_DIR, file);
+ 			else
+@@ -1296,6 +1270,7 @@ do_import (const char *path, const char *contents, gsize contents_len, GError **
+ 		                  NMV_OVPN_TAG_TLS_CRYPT_V2)) {
+ 			const char *file;
+ 			gs_free char *file_free = NULL;
++			gs_free char *file_copy = NULL;
+ 			gboolean can_have_direction;
+ 			const char *s_direction = NULL;
+ 
+@@ -1318,6 +1293,10 @@ do_import (const char *path, const char *contents, gsize contents_len, GError **
+ 			if (!g_path_is_absolute (file))
+ 				file = file_free = g_build_filename (default_path, file, NULL);
+ 
++			file_copy = nmovpn_copy_referenced_file (basename, params[0], file);
++			if (file_copy)
++				file = file_copy;
++
+ 			if (NM_IN_STRSET (params[0], NMV_OVPN_TAG_PKCS12)) {
+ 				 /* OpenVPN allows --pkcs12 with external (PEM) --ca. Don't overwrite it with the PKCS#12 file. */
+ 				if (!have_ca)
+diff --git a/properties/nm-openvpn-editor.c b/properties/nm-openvpn-editor.c
+index 0f86b7c..667c985 100644
+--- a/properties/nm-openvpn-editor.c
++++ b/properties/nm-openvpn-editor.c
+@@ -38,6 +38,7 @@
+ #include <unistd.h>
+ 
+ #include "utils.h"
++#include "import-export.h"
+ #include "nm-utils/nm-shared-utils.h"
+ 
+ #if !GTK_CHECK_VERSION(4,0,0)
+@@ -2856,6 +2857,46 @@ get_auth_type (GtkBuilder *builder)
+ 	return auth_type;
+ }
+ 
++/* The editor stores whatever path the user picked. When the daemon that
++ * connects cannot read that location (a confined snap, for example), copy
++ * each file into the certificate directory and store the copy instead, the
++ * same way an imported profile is handled.
++ *
++ * Nothing happens unless NM_CERT_PATH is set, and paths that already point
++ * into the certificate directory are left alone. The copy is named after
++ * the file and a digest of its contents, so the repeated calls this makes
++ * while the user edits the connection all reuse the same file. */
++static void
++copy_referenced_files (NMSettingVpn *s_vpn)
++{
++	static const char *const file_keys[] = {
++		NM_OPENVPN_KEY_CA,
++		NM_OPENVPN_KEY_CERT,
++		NM_OPENVPN_KEY_KEY,
++		NM_OPENVPN_KEY_TA,
++		NM_OPENVPN_KEY_TLS_CRYPT,
++		NM_OPENVPN_KEY_TLS_CRYPT_V2,
++		NM_OPENVPN_KEY_EXTRA_CERTS,
++		NM_OPENVPN_KEY_STATIC_KEY,
++		NM_OPENVPN_KEY_CRL_VERIFY_FILE,
++	};
++	guint i;
++
++	if (!g_getenv ("NM_CERT_PATH"))
++		return;
++
++	for (i = 0; i < G_N_ELEMENTS (file_keys); i++) {
++		const char *value = nm_setting_vpn_get_data_item (s_vpn, file_keys[i]);
++		gs_free char *copy = NULL;
++
++		if (!value || !value[0])
++			continue;
++		copy = nmovpn_copy_referenced_file (NULL, file_keys[i], value);
++		if (copy)
++			nm_setting_vpn_add_data_item (s_vpn, file_keys[i], copy);
++	}
++}
++
+ static gboolean
+ update_connection (NMVpnEditor *iface,
+                    NMConnection *connection,
+@@ -2889,6 +2930,8 @@ update_connection (NMVpnEditor *iface,
+ 	if (priv->advanced)
+ 		g_hash_table_foreach (priv->advanced, hash_copy_advanced, s_vpn);
+ 
++	copy_referenced_files (s_vpn);
++
+ 	nm_connection_add_setting (connection, NM_SETTING (s_vpn));
+ 	valid = TRUE;
+ 
+diff --git a/properties/tests/conf/relative.ovpn b/properties/tests/conf/relative.ovpn
+new file mode 100644
+index 0000000..38a2a51
+--- /dev/null
++++ b/properties/tests/conf/relative.ovpn
+@@ -0,0 +1,17 @@
++remote 10.77.0.110 1194
++dev tun
++proto udp
++nobind
++persist-key
++persist-tun
++tls-client
++
++ca tls-inline-ca.pem
++cert tls-inline-cert.pem
++key tls-inline-key.pem
++tls-auth tls-inline-ta.pem 1
++crl-verify tls-inline-crl-verify-file.pem
++extra-certs missing.pem
++
++remote-cert-tls server
++verb 3
+diff --git a/properties/tests/test-import-export.c b/properties/tests/test-import-export.c
+index bc78916..3075d23 100644
+--- a/properties/tests/test-import-export.c
++++ b/properties/tests/test-import-export.c
+@@ -560,6 +560,106 @@ test_tls_inline_import (void)
+ 	g_assert (unlink (TMPDIR"/tls-inline-crl-verify.pem") == 0);
+ }
+ 
++static void
++test_relative_files_import (void)
++{
++	_CREATE_PLUGIN (plugin);
++	gs_unref_object NMConnection *connection = NULL;
++	NMSettingVpn *s_vpn;
++	gs_free char *cert_dir = NULL;
++	gs_free char *cert_path = NULL;
++	const char *copied_keys[] = {
++		NM_OPENVPN_KEY_CA,
++		NM_OPENVPN_KEY_CERT,
++		NM_OPENVPN_KEY_KEY,
++		NM_OPENVPN_KEY_TA,
++		NM_OPENVPN_KEY_CRL_VERIFY_FILE,
++	};
++	const char *copied_names[] = {
++		"relative-ca.pem",
++		"relative-cert.pem",
++		"relative-key.pem",
++		"relative-tls-auth.pem",
++		"relative-crl-verify.pem",
++	};
++	struct stat st;
++	guint i;
++
++	/* Without NM_CERT_PATH the referenced files are recorded where they are. */
++	connection = get_basic_connection (plugin, SRCDIR, "relative.ovpn");
++	s_vpn = _get_setting_vpn (connection);
++	_check_item (s_vpn, NM_OPENVPN_KEY_CA, SRCDIR"/tls-inline-ca.pem");
++	_check_item (s_vpn, NM_OPENVPN_KEY_CERT, SRCDIR"/tls-inline-cert.pem");
++	_check_item (s_vpn, NM_OPENVPN_KEY_KEY, SRCDIR"/tls-inline-key.pem");
++	_check_item (s_vpn, NM_OPENVPN_KEY_TA, SRCDIR"/tls-inline-ta.pem");
++	_check_item (s_vpn, NM_OPENVPN_KEY_CRL_VERIFY_FILE, SRCDIR"/tls-inline-crl-verify-file.pem");
++	_check_item (s_vpn, NM_OPENVPN_KEY_EXTRA_CERTS, SRCDIR"/missing.pem");
++	g_clear_object (&connection);
++
++	/* With NM_CERT_PATH set every existing referenced file is copied next to
++	 * the profile and the copy is recorded instead. */
++	cert_dir = g_build_filename (TMPDIR, "cert", NULL);
++	g_setenv ("NM_CERT_PATH", cert_dir, TRUE);
++
++	connection = get_basic_connection (plugin, SRCDIR, "relative.ovpn");
++	s_vpn = _get_setting_vpn (connection);
++
++	for (i = 0; i < G_N_ELEMENTS (copied_keys); i++) {
++		cert_path = g_build_filename (cert_dir, "nm-openvpn", copied_names[i], NULL);
++		_check_item (s_vpn, copied_keys[i], cert_path);
++		g_assert_cmpint (stat (cert_path, &st), ==, 0);
++		g_assert_cmpuint (st.st_mode & 0777, ==, 0600);
++		g_clear_pointer (&cert_path, g_free);
++	}
++
++	/* A file that does not exist keeps its original path. */
++	_check_item (s_vpn, NM_OPENVPN_KEY_EXTRA_CERTS, SRCDIR"/missing.pem");
++
++	/* The copy has the same contents as the file it came from. */
++	{
++		gs_free char *copy_contents = NULL;
++		gs_free char *orig_contents = NULL;
++		gsize copy_len, orig_len;
++
++		cert_path = g_build_filename (cert_dir, "nm-openvpn", copied_names[0], NULL);
++		g_assert (g_file_get_contents (cert_path, &copy_contents, &copy_len, NULL));
++		g_assert (g_file_get_contents (SRCDIR"/tls-inline-ca.pem", &orig_contents, &orig_len, NULL));
++		g_assert_cmpmem (copy_contents, copy_len, orig_contents, orig_len);
++		g_clear_pointer (&cert_path, g_free);
++	}
++
++	/* The editor passes no profile name and gets a content-addressed name,
++	 * so saving the same connection again reuses one file instead of
++	 * leaving a trail of copies behind. */
++	{
++		gs_free char *first = NULL;
++		gs_free char *second = NULL;
++
++		first = nmovpn_copy_referenced_file (NULL, NM_OPENVPN_KEY_CA,
++		                                     SRCDIR"/tls-inline-ca.pem");
++		g_assert (first);
++		g_assert (g_str_has_prefix (first, cert_dir));
++		second = nmovpn_copy_referenced_file (NULL, NM_OPENVPN_KEY_CA,
++		                                      SRCDIR"/tls-inline-ca.pem");
++		g_assert (second);
++		g_assert_cmpstr (first, ==, second);
++		g_assert_cmpint (unlink (first), ==, 0);
++	}
++
++	g_unsetenv ("NM_CERT_PATH");
++
++	for (i = 0; i < G_N_ELEMENTS (copied_names); i++) {
++		cert_path = g_build_filename (cert_dir, "nm-openvpn", copied_names[i], NULL);
++		g_assert_cmpint (unlink (cert_path), ==, 0);
++		g_clear_pointer (&cert_path, g_free);
++	}
++
++	cert_path = g_build_filename (cert_dir, "nm-openvpn", NULL);
++	g_assert_cmpint (rmdir (cert_path), ==, 0);
++	g_clear_pointer (&cert_path, g_free);
++	g_assert_cmpint (rmdir (cert_dir), ==, 0);
++}
++
+ static void
+ test_pkcs12_import (void)
+ {
+@@ -1441,6 +1541,7 @@ int main (int argc, char **argv)
+ 
+ 	_add_test_func_simple (test_tls_import);
+ 	_add_test_func_simple (test_tls_inline_import);
++	_add_test_func_simple (test_relative_files_import);
+ 	_add_test_func ("tls-export", test_export_compare, "tls.ovpn", "tls.ovpntest");
+ 
+ 	_add_test_func_simple (test_tls_import_2);
+diff --git a/shared/utils.c b/shared/utils.c
+index d688adc..8cc9576 100644
+--- a/shared/utils.c
++++ b/shared/utils.c
+@@ -29,6 +29,9 @@
+ #include <arpa/inet.h>
+ 
+ #include "nm-utils/nm-shared-utils.h"
++#include "nm-utils/nm-vpn-plugin-utils.h"
++
++#include <sys/stat.h>
+ 
+ gboolean
+ is_pkcs12 (const char *filepath)
+@@ -379,3 +382,132 @@ nmovpn_version_parse (const char *version_str)
+ 
+ 	return nmovpn_version_encode (v_x, v_y, v_z);
+ }
++
++/*****************************************************************************/
++
++gboolean
++nmovpn_mkdir_parents (const char *filepath, char **out_error)
++{
++	gs_free char *dirname = NULL;
++
++	g_return_val_if_fail (filepath && filepath[0], FALSE);
++	g_return_val_if_fail (out_error && !*out_error, FALSE);
++
++	dirname = g_path_get_dirname (filepath);
++	if (NM_IN_STRSET (dirname, "/", "."))
++		return TRUE;
++
++	if (g_file_test (dirname, G_FILE_TEST_IS_DIR))
++		return TRUE;
++
++	if (g_file_test (dirname, G_FILE_TEST_EXISTS)) {
++		*out_error = g_strdup_printf (_("“%s” is not a directory"), dirname);
++		return FALSE;
++	}
++
++	if (!nmovpn_mkdir_parents (dirname, out_error))
++		return FALSE;
++
++	if (mkdir (dirname, 0755) < 0) {
++		*out_error = g_strdup_printf (_("cannot create “%s” directory"), dirname);
++		return FALSE;
++	}
++
++	return TRUE;
++}
++
++/* Copy a file that a profile refers to by name (rather than embedding it)
++ * into the certificate directory, and return the path of the copy. This
++ * keeps the profile usable when NetworkManager cannot read the original
++ * location at connect time, which is the case for a confined daemon such as
++ * the network-manager snap: the editor runs as the user, the daemon does
++ * not. Copying is opt-in: it only happens when the caller sets NM_CERT_PATH,
++ * the same variable that selects where embedded blobs are written, so
++ * unconfined setups keep referring to the original files.
++ *
++ * The copy is named after profile_basename and token, or, when
++ * profile_basename is NULL, after the file's own name and a digest of its
++ * contents. The latter is for callers that save repeatedly (the editor runs
++ * on every change) and must not leave a new copy behind each time.
++ *
++ * Returns NULL, leaving the caller to record the original path, when the
++ * variable is unset, the file is already in the certificate directory, it
++ * is not a regular file (crl-verify may name a directory) or anything
++ * fails. A failed copy must not fail the import. */
++char *
++nmovpn_copy_referenced_file (const char *profile_basename,
++                             const char *token,
++                             const char *file)
++{
++	gs_free char *contents = NULL;
++	gs_free char *file_basename = NULL;
++	gs_free char *filename = NULL;
++	gs_free char *cert_path = NULL;
++	gs_free char *dest = NULL;
++	gs_free char *err_msg = NULL;
++	const char *ext;
++	mode_t saved_umask;
++	gsize len;
++
++	g_return_val_if_fail (!profile_basename || profile_basename[0], NULL);
++	g_return_val_if_fail (token && token[0], NULL);
++	g_return_val_if_fail (file && file[0], NULL);
++
++	if (!g_getenv ("NM_CERT_PATH"))
++		return NULL;
++
++	cert_path = nm_vpn_plugin_utils_get_cert_path ("nm-openvpn");
++
++	/* Already a copy: nothing to do, and copying it onto itself would only
++	 * rewrite the file. */
++	if (g_str_has_prefix (file, cert_path)
++	    && file[strlen (cert_path)] == '/')
++		return NULL;
++
++	if (!g_file_test (file, G_FILE_TEST_IS_REGULAR))
++		return NULL;
++
++	if (!g_file_get_contents (file, &contents, &len, NULL)) {
++		g_warning ("cannot read \"%s\" to copy it next to the profile", file);
++		return NULL;
++	}
++
++	/* Keep the original extension: the file may be PEM, DER or PKCS#12,
++	 * and it is passed on to OpenVPN unchanged. */
++	file_basename = g_path_get_basename (file);
++	ext = strrchr (file_basename, '.');
++	if (ext == file_basename)
++		ext = NULL;
++
++	if (profile_basename) {
++		filename = g_strdup_printf ("%s-%s%s", profile_basename, token, ext ?: "");
++	} else {
++		gs_free char *checksum = NULL;
++		gs_free char *stem = NULL;
++
++		checksum = g_compute_checksum_for_data (G_CHECKSUM_SHA256,
++		                                       (const guchar *) contents,
++		                                       len);
++		stem = g_strndup (file_basename,
++		                  ext ? (gsize) (ext - file_basename)
++		                      : strlen (file_basename));
++		filename = g_strdup_printf ("%s-%.8s%s", stem, checksum, ext ?: "");
++	}
++
++	dest = g_build_filename (cert_path, filename, NULL);
++
++	if (!nmovpn_mkdir_parents (dest, &err_msg)) {
++		g_warning ("cannot copy \"%s\": %s", file, err_msg);
++		return NULL;
++	}
++
++	saved_umask = umask (S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
++	if (!g_file_set_contents (dest, contents, len, NULL)) {
++		umask (saved_umask);
++		g_warning ("cannot write \"%s\"", dest);
++		return NULL;
++	}
++	umask (saved_umask);
++
++	return g_steal_pointer (&dest);
++}
+diff --git a/shared/utils.h b/shared/utils.h
+index 48109e1..2d939f0 100644
+--- a/shared/utils.h
++++ b/shared/utils.h
+@@ -172,4 +172,10 @@ nmovpn_version_decode (guint version, guint *out_x, guint *out_y, guint *out_z)
+ 
+ guint nmovpn_version_parse (const char *version_str);
+ 
++gboolean nmovpn_mkdir_parents (const char *filepath, char **out_error);
++
++char *nmovpn_copy_referenced_file (const char *profile_basename,
++                                   const char *token,
++                                   const char *file);
++
+ #endif  /* UTILS_H */

@@ -321,21 +321,85 @@ parts:
   # from the -gnome GUI package.
   nm-openvpn-client:
     plugin: nil
+    source: .
     build-packages:
-      - dpkg
+      - autoconf
+      - automake
+      - autopoint
+      - build-essential
+      - dpkg-dev
+      - gettext
+      - libglib2.0-dev
+      - libglib2.0-dev-bin
+      - libgtk-3-dev
+      - libgtk-4-bin
+      - libgtk-4-dev
+      - libnm-dev
+      - libnma-dev
+      - libnma-gtk4-dev
+      - libsecret-1-dev
+      - libtool
+      - pkg-config
     override-build: |
       set -eu
-      cd "${CRAFT_PART_BUILD}"
-      # Extract only. The packages' dependencies (network-manager,
-      # openvpn) belong to the network-manager snap; installing them here
-      # would stage a second NetworkManager daemon into the content snap.
-      apt-get update
-      apt-get download network-manager-openvpn network-manager-openvpn-gnome
-      rm -rf "${CRAFT_PART_INSTALL}"
-      mkdir -p "${CRAFT_PART_INSTALL}"
-      for deb in network-manager-openvpn_*.deb network-manager-openvpn-gnome_*.deb; do
-        dpkg --extract "${deb}" "${CRAFT_PART_INSTALL}"
+
+      # Built from source, not extracted from the packages, to carry the
+      # copy-referenced-files patch.
+      #
+      # The source comes from the archive the build environment is
+      # configured against, so a distribution update is picked up
+      # automatically: the plugin must match the rest of the system, and a
+      # hardcoded version would make this part fail with a 404 on every
+      # SRU. If an update changes the code the patch touches, the patch
+      # fails here instead, which is the signal to rebase it.
+      #
+      # The build environment has only binary indexes, and its apt
+      # configuration is shared with the other parts, so give apt a
+      # private copy with source indexes added rather than editing it.
+      apt_dir="${CRAFT_PART_BUILD}/apt"
+      rm -rf "${apt_dir}"
+      mkdir -p "${apt_dir}/sources.list.d"
+      for f in /etc/apt/sources.list.d/*.sources; do
+        [ -e "$f" ] || continue
+        sed 's/^Types: deb$/Types: deb deb-src/' "$f" \
+          > "${apt_dir}/sources.list.d/$(basename "$f")"
       done
+      if [ -f /etc/apt/sources.list ]; then
+        cp /etc/apt/sources.list "${apt_dir}/sources.list"
+        sed -n 's/^deb /deb-src /p' /etc/apt/sources.list \
+          >> "${apt_dir}/sources.list"
+      else
+        : > "${apt_dir}/sources.list"
+      fi
+      apt_opts=(-o "Dir::Etc::sourcelist=${apt_dir}/sources.list"
+                -o "Dir::Etc::sourceparts=${apt_dir}/sources.list.d")
+      apt-get "${apt_opts[@]}" update
+      cd "${CRAFT_PART_BUILD}"
+      # apt-get source writes the .dsc and tarballs and unpacks them; the
+      # unpacked tree is what gets patched and built.
+      rm -rf network-manager-openvpn-*.orig.tar.* network-manager-openvpn_*.dsc \
+             network-manager-openvpn_*.debian.tar.* network-manager-openvpn-*/
+      apt-get "${apt_opts[@]}" source network-manager-openvpn
+      source_dir="$(find . -maxdepth 1 -type d -name 'network-manager-openvpn-*' | head -n 1)"
+      test -n "${source_dir}"
+      echo "Building ${source_dir#./}"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/network-manager-openvpn-copy-referenced-files.patch"
+
+      cd "${source_dir}"
+      # The patch touches Makefile.am, so regenerate the build system
+      # rather than making it from the tarball's generated files.
+      autoreconf --force --install
+      ./configure \
+        --prefix=/usr \
+        --libdir="/usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}" \
+        --libexecdir=/usr/libexec \
+        --disable-static \
+        --with-gtk4 \
+        --without-libnm-glib
+      make -j"$(nproc)"
+      make install DESTDIR="${CRAFT_PART_INSTALL}"
+
       cd "${CRAFT_PART_INSTALL}"
       # The service program, its helper, the GTK3 editor (nothing in this
       # image runs a GTK3 connection editor) and the packaging metadata
