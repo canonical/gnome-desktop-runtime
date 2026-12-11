@@ -1,0 +1,156 @@
+Description: Run the low-memory GC on the JS runtime's owner thread
+GMemoryMonitor emits "low-memory-warning" from an arbitrary thread: its
+psi and poll backends run on the GLib worker context, and GLib may invoke
+the emission inline there when no thread owns the default main context,
+which is the case while the shell is executing startup JS outside a main
+loop iteration. gjs's handler called JS::NonIncrementalGC synchronously,
+so SpiderMonkey's release assertion that the runtime may only be entered
+from its owner thread fired and the process aborted (observed as a
+SIGSEGV in GCRuntime::collect on the "gmain" thread during first boot).
+Arm a custom GSource, attached to the thread-default main context that
+was captured when the GjsContext was constructed, instead of running the
+GC in the signal handler. Repeated warnings are coalesced into a single
+GC at the strongest warning level, and the GC itself still runs as a
+non-incremental full GC with the same reason. Destroy the source and
+drop the context reference on dispose.
+diff --git a/gjs/context-private.h b/gjs/context-private.h
+--- a/gjs/context-private.h
++++ b/gjs/context-private.h
+@@ -11,6 +11,7 @@
+ 
+ #include <atomic>
+ #include <functional>  // for hash
++#include <mutex>
+ #include <string>
+ #include <thread>
+ #include <unordered_map>
+@@ -95,6 +96,17 @@
+     JobQueueStorage m_job_queue;
+     Gjs::PromiseJobDispatcher m_dispatcher;
+     Gjs::MainLoop m_main_loop;
++    // GMemoryMonitor emits "low-memory-warning" from an arbitrary thread,
++    // but the JS runtime may only be entered from the thread that owns it.
++    // The signal handler arms this source, attached to the thread-default
++    // main context captured when the context was constructed, and the GC
++    // runs when that context's owner dispatches it.
++    Gjs::AutoMainContext m_memory_monitor_context;
++    GSource* m_low_memory_gc_source;
++    std::mutex m_low_memory_gc_lock;
++    std::atomic_bool m_low_memory_gc_pending;
++    std::atomic_int m_low_memory_warning_level;
++    bool m_low_memory_gc_disposed;
+     Gjs::AutoUnref<GMemoryMonitor> m_memory_monitor;
+ 
+     std::unordered_set<std::pair<DestroyNotify, void*>, destroy_data_hash>
+diff --git a/gjs/context.cpp b/gjs/context.cpp
+--- a/gjs/context.cpp
++++ b/gjs/context.cpp
+@@ -431,6 +431,15 @@
+ }
+ 
+ void GjsContextPrivate::dispose() {
++    {
++        std::lock_guard<std::mutex> lock{m_low_memory_gc_lock};
++        m_low_memory_gc_disposed = true;
++    }
++    if (m_low_memory_gc_source) {
++        g_source_destroy(m_low_memory_gc_source);
++        g_clear_pointer(&m_low_memory_gc_source, g_source_unref);
++    }
++
+     if (m_cx) {
+         stop_draining_job_queue();
+ 
+@@ -660,6 +669,11 @@
+       m_cx(cx),
+       m_owner_thread(std::this_thread::get_id()),
+       m_dispatcher(this),
++      m_memory_monitor_context(g_main_context_ref_thread_default()),
++      m_low_memory_gc_source(nullptr),
++      m_low_memory_gc_pending(false),
++      m_low_memory_warning_level(G_MEMORY_MONITOR_WARNING_LEVEL_LOW),
++      m_low_memory_gc_disposed(false),
+       m_memory_monitor(g_memory_monitor_dup_default()),
+       m_environment_preparer(cx) {
+     JS_SetGCCallback(
+@@ -785,16 +799,73 @@
+     [[maybe_unused]] bool success = m_main_loop.spin(this);
+     g_assert(success && "bootstrap should not call system.exit()");
+ 
+-    g_signal_connect_object(
+-        m_memory_monitor, "low-memory-warning",
+-        G_CALLBACK(+[](GjsContext* self, GMemoryMonitorWarningLevel level) {
+-            auto* cx =
+-                static_cast<JSContext*>(gjs_context_get_native_context(self));
+-            JS::PrepareForFullGC(cx);
++    static GSourceFuncs low_memory_gc_source_funcs = {
++        nullptr,  // prepare
++        nullptr,  // check
++        // Dispatching does not reset the ready time; leave the source idle
++        // again unless another warning re-arms it.
++        +[](GSource* source, GSourceFunc callback,
++            void* user_data) -> gboolean {
++            g_source_set_ready_time(source, -1);
++            return callback(user_data);
++        },
++        nullptr,  // finalize
++    };
++
++    m_low_memory_gc_source =
++        g_source_new(&low_memory_gc_source_funcs, sizeof(GSource));
++    g_source_set_static_name(m_low_memory_gc_source, "[gjs] Low memory GC");
++    g_source_set_callback(
++        m_low_memory_gc_source,
++        G_SOURCE_FUNC(+[](void* data) -> gboolean {
++            auto* gjs = static_cast<GjsContextPrivate*>(data);
++
++            g_assert(gjs->is_owner_thread() &&
++                     "Low memory GC dispatched from a non-owner thread");
++
++            // The warning that armed this source (and any that arrived
++            // since) is handled by one full GC at the strongest level.
++            gjs->m_low_memory_gc_pending = false;
++            auto level = static_cast<GMemoryMonitorWarningLevel>(
++                gjs->m_low_memory_warning_level.exchange(
++                    G_MEMORY_MONITOR_WARNING_LEVEL_LOW));
++
++            JS::PrepareForFullGC(gjs->m_cx);
+             JS::GCOptions gc_strength = JS::GCOptions::Normal;
+             if (level > G_MEMORY_MONITOR_WARNING_LEVEL_LOW)
+                 gc_strength = JS::GCOptions::Shrink;
+-            JS::NonIncrementalGC(cx, gc_strength, Gjs::GCReason::LOW_MEMORY);
++            JS::NonIncrementalGC(gjs->m_cx, gc_strength,
++                                 Gjs::GCReason::LOW_MEMORY);
++
++            // A warning may have arrived while the GC was running.
++            if (gjs->m_low_memory_gc_pending.exchange(false))
++                g_source_set_ready_time(gjs->m_low_memory_gc_source, 0);
++            return G_SOURCE_CONTINUE;
++        }),
++        this, nullptr);
++    g_source_attach(m_low_memory_gc_source, m_memory_monitor_context);
++    g_source_set_ready_time(m_low_memory_gc_source, -1);
++
++    g_signal_connect_object(
++        m_memory_monitor, "low-memory-warning",
++        G_CALLBACK(+[](GjsContext* self, GMemoryMonitorWarningLevel level) {
++            auto* gjs = GjsContextPrivate::from_object(GJS_CONTEXT(self));
++            std::lock_guard<std::mutex> lock{gjs->m_low_memory_gc_lock};
++            if (gjs->m_low_memory_gc_disposed)
++                return;
++
++            // Coalesce repeated warnings into a single GC at the strongest
++            // level seen so far.
++            int current = gjs->m_low_memory_warning_level.load();
++            while (current < static_cast<int>(level) &&
++                   !gjs->m_low_memory_warning_level.compare_exchange_weak(
++                       current, static_cast<int>(level))) {
++            }
++            gjs->m_low_memory_gc_pending = true;
++
++            // This may run on any thread. Arming the source only wakes the
++            // main context; the dispatch happens on its owner thread.
++            g_source_set_ready_time(gjs->m_low_memory_gc_source, 0);
+         }),
+         m_public_context, G_CONNECT_SWAPPED);
+ 

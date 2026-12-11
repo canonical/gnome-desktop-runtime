@@ -58,6 +58,10 @@ parts:
     plugin: nil
     stage:
       - -usr/libexec/xdg-desktop-portal
+      # libgjs is rebuilt from source by gjs-patched to carry the
+      # low-memory GC threading fix; the deb's copy must not be staged as
+      # well, or craft-parts rejects the collision.
+      - -usr/lib/*/libgjs.so.0*
       # Keep host-owned GDM integration in core; this snap supplies the
       # daemon/runtime payload, not a second service or host PAM setup.
       - -etc/gdm3
@@ -489,3 +493,81 @@ parts:
       install -D -m 0755 \
         "${install_root}/usr/libexec/xdg-desktop-portal" \
         "${CRAFT_PART_INSTALL}/usr/libexec/xdg-desktop-portal"
+
+  # gjs 1.88.0 with the low-memory GMemoryMonitor handler deferring its GC
+  # to the thread that owns the JS runtime. The stock handler calls
+  # JS::NonIncrementalGC synchronously, but the signal is emitted from the
+  # GLib worker thread while the default main context is unowned (startup
+  # JS), which aborts the shell in SpiderMonkey's runtime-owner assertion.
+  # See patches/gjs-low-memory-gc-thread.patch.
+  gjs-patched:
+    after:
+      - desktop-content
+    plugin: nil
+    source: .
+    build-packages:
+      - build-essential
+      - dpkg-dev
+      - fakeroot
+    override-build: |
+      set -eu
+
+      # The build environment has only binary indexes, and its apt
+      # configuration is shared with the other parts, so give apt a
+      # private copy with source indexes added rather than editing it.
+      apt_dir="${CRAFT_PART_BUILD}/apt"
+      rm -rf "${apt_dir}"
+      mkdir -p "${apt_dir}/sources.list.d"
+      for f in /etc/apt/sources.list.d/*.sources; do
+        [ -e "$f" ] || continue
+        sed 's/^Types: deb$/Types: deb deb-src/' "$f" \
+          > "${apt_dir}/sources.list.d/$(basename "$f")"
+      done
+      if [ -f /etc/apt/sources.list ]; then
+        cp /etc/apt/sources.list "${apt_dir}/sources.list"
+        sed -n 's/^deb /deb-src /p' /etc/apt/sources.list \
+          >> "${apt_dir}/sources.list"
+      else
+        : > "${apt_dir}/sources.list"
+      fi
+      apt_opts=(-o "Dir::Etc::sourcelist=${apt_dir}/sources.list"
+                -o "Dir::Etc::sourceparts=${apt_dir}/sources.list.d")
+      apt-get "${apt_opts[@]}" update
+      apt-get "${apt_opts[@]}" build-dep -y gjs
+
+      cd "${CRAFT_PART_BUILD}"
+      # Pin the version: the patch and the installed gjs must be built
+      # from the same source, and a distribution update must fail here
+      # rather than silently rebase the fix.
+      rm -rf gjs-1.88.0 gjs_1.88.0*.dsc gjs_1.88.0*.tar.* \
+             gjs_1.88.0-*.debian.tar.*
+      apt-get "${apt_opts[@]}" source gjs=1.88.0-1
+      patch --strip=1 --directory=gjs-1.88.0 \
+        < "${CRAFT_PART_SRC}/patches/gjs-low-memory-gc-thread.patch"
+      ( cd gjs-1.88.0 && dpkg-buildpackage -us -uc -b -j"$(nproc)" )
+
+      deb="$(find "${CRAFT_PART_BUILD}" -maxdepth 1 \
+              -name 'libgjs0_1.88.0-1_*.deb' | head -n 1)"
+      test -n "${deb}"
+      rm -rf "${CRAFT_PART_BUILD}/deb"
+      dpkg-deb -x "${deb}" "${CRAFT_PART_BUILD}/deb"
+      triplet="${CRAFT_ARCH_TRIPLET_BUILD_FOR}"
+      libdir="${CRAFT_PART_BUILD}/deb/usr/lib/${triplet}"
+      so="$(find "${libdir}" -maxdepth 1 -name 'libgjs.so.0.*' \
+              ! -type l | head -n 1)"
+      test -n "${so}"
+      install -D -m 0644 "${so}" \
+        "${CRAFT_PART_INSTALL}/usr/lib/${triplet}/$(basename "${so}")"
+      ln -sfn "$(basename "${so}")" \
+        "${CRAFT_PART_INSTALL}/usr/lib/${triplet}/libgjs.so.0"
+    override-prime: |
+      craftctl default
+      triplet="${CRAFT_ARCH_TRIPLET_BUILD_FOR}"
+      so="$CRAFT_PRIME/usr/lib/${triplet}/libgjs.so.0.0.0"
+      readelf -d "$so" | grep -q 'Library soname: \[libgjs.so.0\]'
+      # The staged gjs is still the version this library was built from,
+      # and it must load the patched library.
+      gzip -dc "$CRAFT_STAGE/usr/share/doc/libgjs0/changelog.Debian.gz" \
+        | sed -n '1s/^gjs (\([^)]*\)).*/\1/p' | grep -qx '1.88.0-1'
+      LD_LIBRARY_PATH="$CRAFT_PRIME/usr/lib/${triplet}:$CRAFT_PRIME/usr/lib" \
+        "$CRAFT_PRIME/usr/bin/gjs" -c 'print("gjs-ok")' | grep -qx gjs-ok
