@@ -252,6 +252,25 @@ parts:
       picture-uri = 'file:///usr/share/backgrounds/warty-final-ubuntu.png'
       picture-uri-dark = 'file:///usr/share/backgrounds/ubuntu-wallpaper-d.png'
       EOF
+      # The default terminal runs the distrobox toolbox-shell client, which
+      # connects to the per-user toolboxd through the session snap's toolbox
+      # plug (gnome-terminal-server app). Setting the GNOME Terminal
+      # default profile command covers the Terminal icon, its New Window
+      # action and any plain `gnome-terminal` launch without touching the
+      # desktop entry. An explicit command (`gnome-terminal -- ...`, as used
+      # by admin-console.desktop) takes precedence over the profile command
+      # and still runs on the host. Media-keys Ctrl+Alt+T reads the
+      # deprecated default-applications.terminal exec key directly, so point
+      # it at the same command instead of xdg-terminal-exec (not in the thin
+      # base).
+      cat > "$CRAFT_PRIME/usr/share/glib-2.0/schemas/91_ubuntu-core-desktop-terminal.gschema.override" <<'EOF'
+      [org.gnome.Terminal.Legacy.Profile]
+      use-custom-command = true
+      custom-command = '/snap/distrobox/current/bin/toolbox-shell'
+
+      [org.gnome.desktop.default-applications.terminal]
+      exec = 'gnome-terminal -- /snap/distrobox/current/bin/toolbox-shell'
+      EOF
       LD_LIBRARY_PATH="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/usr/lib:$CRAFT_PRIME/lib" \
         "$CRAFT_PRIME/usr/bin/glib-compile-schemas" \
         "$CRAFT_PRIME/usr/share/glib-2.0/schemas"

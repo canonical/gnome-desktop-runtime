@@ -42,6 +42,15 @@ project's deferred-backend-activation patch. This keeps the content-snap
 session from reintroducing the portal startup delay fixed in
 `core-base-desktop`; keep the patch synchronized between the two projects.
 
+The GNOME Terminal default profile runs `/snap/distrobox/current/bin/toolbox-shell`,
+and the media-keys Ctrl+Alt+T default terminal command is set to the same
+path, through the content snap's GSettings overrides. The toolbox-shell
+client connects to the distrobox snap's per-user `toolboxd` daemon via the
+session snap's `toolbox` plug. Explicit terminal commands such as
+`gnome-terminal -- /usr/bin/admin-console` still run on the host because
+gnome-terminal gives a command-line command precedence over the profile's
+custom command.
+
 The snap also runs the user-scoped PipeWire daemon and WirePlumber session
 manager. It exports the PipeWire socket through the `pipewire` slot, and the
 desktop session connects its portal and screencast services to that slot.
