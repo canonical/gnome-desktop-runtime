@@ -56,4 +56,42 @@ manager. It exports the PipeWire socket through the `pipewire` slot, and the
 desktop session connects its portal and screencast services to that slot.
 WirePlumber connects to the desktop session's portal permission store.
 
+## Upstream-stable branch
+
+`desktop/upstream-stable` builds the GNOME 51 shell stack from upstream
+sources pinned by the `gnome-build-meta` 51.2 lockfile: wayland,
+wayland-protocols, glib, gsettings-desktop-schemas, pango, gtk4,
+libadwaita, dconf, gjs, gnome-desktop, gexiv2, tecla, accountsservice,
+gnome-settings-daemon, mutter, gnome-shell, gnome-session,
+gnome-control-center, gvfs, tinysparql, localsearch, the xdg-desktop-portal
+stack and gdm. `scripts/build-upstream-gnome.sh` drives the build;
+`upstream/` (copied into the staged project by `build-snap.sh`) holds the
+lockfile and is not committed. `gnome-shell-ubuntu-extensions` 51 comes
+from Ubuntu Tenacious source. Remaining non-GNOME support packages are
+extracted from Resolute through a filtered deb closure
+(`scripts/stage-resolute-debs.py`); old GNOME 50 debs are excluded and
+source-built files win.
+
+The build carries the patches needed to keep the Ubuntu session and
+desktop integration working: `ubuntu-sessions.patch` and
+`ignore_gsettings_region.patch` for gnome-session, the Ubuntu lock-on-
+suspend and brown accent schema patches, the gnome-shell session-mode
+patch (Yaru/GDM theme and icons resources, debugFlags, GDM alternatives),
+the gjs low-memory GC thread patch rebased to 1.90.2, and the
+xdg-desktop-portal defer-backend-activation patch adapted to 1.22.1
+without Ubuntu's permissions-ID API. The Ubuntu gsettings overrides for
+gsettings-desktop-schemas and gnome-shell are installed as well (mutter
+51 removed the old experimental-features override).
+
+Limitations: most other Ubuntu patches are not carried, so Ubuntu-only
+behaviour is lost unless it is in the upstream release or the few patches
+above. In particular gnome-shell's authd/Yaru patches and gnome-control-
+center's telemetry/insights/whoopsie panels/options do not exist upstream,
+gnome-settings-daemon's Ubuntu media-keys/locale patches and glib's
+desktop-file fallbacks are not ported, and gdm carries only the
+auth-config-debian hook (plus Ubuntu path configuration) rather than the
+full Ubuntu gdm patch series. libaccountsservice0 and libgexiv2-2 from
+Resolute are kept alongside the new libraries so Resolute malcontent and
+nautilus plugins keep loading.
+
 Build locally with `./go-build`.

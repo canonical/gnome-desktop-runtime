@@ -14,6 +14,7 @@ GC at the strongest warning level, and the GC itself still runs as a
 non-incremental full GC with the same reason. Destroy the source and
 drop the context reference on dispose.
 diff --git a/gjs/context-private.h b/gjs/context-private.h
+index b46b4a6..107ea79 100644
 --- a/gjs/context-private.h
 +++ b/gjs/context-private.h
 @@ -11,6 +11,7 @@
@@ -24,7 +25,7 @@ diff --git a/gjs/context-private.h b/gjs/context-private.h
  #include <string>
  #include <thread>
  #include <unordered_map>
-@@ -95,6 +96,17 @@
+@@ -95,6 +96,17 @@ class GjsContextPrivate : public JS::JobQueue {
      JobQueueStorage m_job_queue;
      Gjs::PromiseJobDispatcher m_dispatcher;
      Gjs::MainLoop m_main_loop;
@@ -43,9 +44,10 @@ diff --git a/gjs/context-private.h b/gjs/context-private.h
  
      std::unordered_set<std::pair<DestroyNotify, void*>, destroy_data_hash>
 diff --git a/gjs/context.cpp b/gjs/context.cpp
+index f972744..f91a034 100644
 --- a/gjs/context.cpp
 +++ b/gjs/context.cpp
-@@ -431,6 +431,15 @@
+@@ -414,6 +414,15 @@ void GjsContextPrivate::unregister_notifier(DestroyNotify notify_func,
  }
  
  void GjsContextPrivate::dispose() {
@@ -61,7 +63,7 @@ diff --git a/gjs/context.cpp b/gjs/context.cpp
      if (m_cx) {
          stop_draining_job_queue();
  
-@@ -660,6 +669,11 @@
+@@ -643,6 +652,11 @@ GjsContextPrivate::GjsContextPrivate(JSContext* cx, GjsContext* public_context)
        m_cx(cx),
        m_owner_thread(std::this_thread::get_id()),
        m_dispatcher(this),
@@ -73,7 +75,7 @@ diff --git a/gjs/context.cpp b/gjs/context.cpp
        m_memory_monitor(g_memory_monitor_dup_default()),
        m_environment_preparer(cx) {
      JS_SetGCCallback(
-@@ -785,16 +799,73 @@
+@@ -768,16 +782,73 @@ GjsContextPrivate::GjsContextPrivate(JSContext* cx, GjsContext* public_context)
      [[maybe_unused]] bool success = m_main_loop.spin(this);
      g_assert(success && "bootstrap should not call system.exit()");
  

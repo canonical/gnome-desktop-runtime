@@ -1,0 +1,31 @@
+From: Gunnar Hjalmarsson <gunnarhj@ubuntu.com>
+Date: Wed, 15 Aug 2018 17:13:26 +0200
+Subject: Ignore the "region" gsettings value
+
+We rely on ~/.pam_environment for the users' setting of LC_* variables.
+Bug-Ubuntu: https://launchpad.net/bugs/1722002
+Forwarded: not-needed
+---
+ gnome-session/leader-main.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/gnome-session/leader-main.c b/gnome-session/leader-main.c
+index 6e546d6..fcea43a 100644
+--- a/gnome-session/leader-main.c
++++ b/gnome-session/leader-main.c
+@@ -126,6 +126,7 @@ set_up_environment (void)
+                 g_error ("No session bus running!");
+         g_setenv ("DBUS_SESSION_BUS_ADDRESS", dbus_address, TRUE);
+ 
++#if 0
+         locale_settings = g_settings_new ("org.gnome.system.locale");
+         region = g_settings_get_string (locale_settings, "region");
+         if (!IS_STRING_EMPTY (region)) {
+@@ -157,6 +158,7 @@ set_up_environment (void)
+                         // LC_IDENTIFICATION
+                 }
+         }
++#endif
+ 
+         ibus_path = g_find_program_in_path ("ibus-daemon");
+         if (ibus_path) {

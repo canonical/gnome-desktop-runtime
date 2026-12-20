@@ -1,2 +1,4 @@
 *.snap
 build.log*
+upstream/
+__pycache__/

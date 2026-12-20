@@ -1,0 +1,62 @@
+diff --git a/data/gnome-shell-theme.gresource.xml b/data/gnome-shell-theme.gresource.xml
+index 30d9dc4..544ce4b 100644
+--- a/data/gnome-shell-theme.gresource.xml
++++ b/data/gnome-shell-theme.gresource.xml
+@@ -3,6 +3,7 @@
+   <gresource prefix="/org/gnome/shell/theme">
+     <file>calendar-today.svg</file>
+     <file>calendar-today-light.svg</file>
++    <file alias="gdm.css">gnome-shell-dark.css</file>
+     <file>gnome-shell-dark.css</file>
+     <file>gnome-shell-light.css</file>
+     <file>gnome-shell-high-contrast.css</file>
+diff --git a/js/ui/main.js b/js/ui/main.js
+index 87e17f3..4e9aad4 100644
+--- a/js/ui/main.js
++++ b/js/ui/main.js
+@@ -145,6 +145,13 @@ function _sessionUpdated() {
+             _remoteAccessInhibited = true;
+         }
+     }
++
++    if (!GLib.getenv('SHELL_DEBUG')) {
++        if (typeof sessionMode.debugFlags === 'string')
++            global.set_debug_flags(sessionMode.debugFlags);
++        else if (Array.isArray(sessionMode.debugFlags))
++            global.set_debug_flags(sessionMode.debugFlags.join(':'));
++    }
+ }
+ 
+ /** @returns {void} */
+@@ -594,7 +601,7 @@ export function reloadThemeResource() {
+ 
+ /** @private */
+ function _loadIcons() {
+-    _iconResource = Gio.Resource.load(`${global.datadir}/gnome-shell-icons.gresource`);
++    _iconResource = Gio.Resource.load(`${global.datadir}/${sessionMode.iconsResourceName}`);
+     _iconResource._register();
+ }
+ 
+diff --git a/js/ui/sessionMode.js b/js/ui/sessionMode.js
+index b4f2437..88629e1 100644
+--- a/js/ui/sessionMode.js
++++ b/js/ui/sessionMode.js
+@@ -24,6 +24,8 @@ const _modes = {
+         stylesheetName: 'gnome-shell.css',
+         colorScheme: 'prefer-dark',
+         themeResourceName: 'gnome-shell-theme.gresource',
++        iconsResourceName: 'gnome-shell-icons.gresource',
++        debugFlags: [],
+         hasOverview: false,
+         showCalendarEvents: false,
+         showWelcomeDialog: false,
+@@ -50,6 +52,9 @@ const _modes = {
+ 
+     'gdm': {
+         hasNotifications: true,
++        stylesheetName: 'gdm.css',
++        themeResourceName: 'gdm-theme.gresource',
++        iconsResourceName: 'gdm-icons.gresource',
+         isGreeter: true,
+         isPrimary: true,
+         unlockDialog: LoginDialog,

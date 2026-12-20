@@ -1,0 +1,150 @@
+From: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Date: Wed, 15 Aug 2018 17:13:26 +0200
+Subject: sessions: Tweak the system to make it for ubuntu
+
+The session contains:
+ - ubuntu (gnome-shell with ubuntu tweaks) in ubuntu-session package
+ - gnome-shell in the main gnome-session package.
+
+Forwarded: Not needed
+---
+ data/gnome.desktop.in.in                              |  2 +-
+ data/meson.build                                      | 19 ++++++++++++++-----
+ data/ubuntu.desktop.in.in                             |  9 +++++++++
+ data/{gnome.session.conf => ubuntu.session.conf}      |  2 +-
+ .../{gnome.session.desktop => ubuntu.session.desktop} |  2 +-
+ po/POTFILES.in                                        |  2 ++
+ po/POTFILES.skip                                      |  2 ++
+ 7 files changed, 30 insertions(+), 8 deletions(-)
+ create mode 100644 data/ubuntu.desktop.in.in
+ copy data/{gnome.session.conf => ubuntu.session.conf} (53%)
+ copy data/{gnome.session.desktop => ubuntu.session.desktop} (57%)
+
+diff --git a/data/gnome.desktop.in.in b/data/gnome.desktop.in.in
+index d6c228a..f8ea7f5 100644
+--- a/data/gnome.desktop.in.in
++++ b/data/gnome.desktop.in.in
+@@ -1,7 +1,7 @@
+ [Desktop Entry]
+ Name=GNOME
+ Comment=This session logs you into GNOME
+-Exec=@bindir@/gnome-session
++Exec=@bindir@/gnome-session --session=gnome
+ TryExec=@bindir@/gnome-session
+ Type=Application
+ DesktopNames=GNOME
+diff --git a/data/meson.build b/data/meson.build
+index 3e5401a..1830ccd 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -1,9 +1,15 @@
+ # Install the .desktop file that tells GDM about the GNOME session
+ 
++sessions = [
++  'gnome',
++  'ubuntu',
++]
++
++foreach session: sessions
+ i18n.merge_file(
+   type: 'desktop',
+   input: configure_file(
+-    input: 'gnome.desktop.in.in',
++    input: session + '.desktop.in.in',
+     output: '@BASENAME@',
+     configuration: {
+       'bindir': session_bindir,
+@@ -18,9 +24,10 @@ i18n.merge_file(
+ # Next, let's install the necessary systemd scaffolding
+ 
+ install_data(
+-    'gnome.session.conf',
+-    install_dir: systemd_userunitdir / 'gnome-session@gnome.target.d',
++    session + '.session.conf',
++    install_dir: systemd_userunitdir / 'gnome-session@' + session + '.target.d',
+ )
++endforeach
+ 
+ systemd_service = [
+   'gnome-session-manager@.service',
+@@ -76,14 +83,16 @@ install_data(
+ 
+ # Install some other misc. configuration files
+ 
++foreach session: sessions
+ i18n.merge_file(
+   type: 'desktop',
+-  input: 'gnome.session.desktop',
+-  output: 'gnome.session',
++  input: session + '.session.desktop',
++  output: session + '.session',
+   po_dir: po_dir,
+   install: true,
+   install_dir: join_paths(session_pkgdatadir, 'sessions')
+ )
++endforeach
+ 
+ install_data(
+   'org.gnome.SessionManager.gschema.xml',
+diff --git a/data/ubuntu.desktop.in.in b/data/ubuntu.desktop.in.in
+new file mode 100644
+index 0000000..a7c3281
+--- /dev/null
++++ b/data/ubuntu.desktop.in.in
+@@ -0,0 +1,9 @@
++[Desktop Entry]
++Name=Ubuntu
++Comment=This session logs you into Ubuntu
++Exec=@bindir@/gnome-session --session=ubuntu
++TryExec=@bindir@/gnome-session
++Type=Application
++DesktopNames=ubuntu;GNOME
++X-GDM-SessionRegisters=true
++X-GDM-CanRunHeadless=true
+diff --git a/data/gnome.session.conf b/data/ubuntu.session.conf
+similarity index 53%
+copy from data/gnome.session.conf
+copy to data/ubuntu.session.conf
+index 80f5028..091261e 100644
+--- a/data/gnome.session.conf
++++ b/data/ubuntu.session.conf
+@@ -1,3 +1,3 @@
+ [Unit]
+ Requires=gnome-session-services.target
+-Requires=org.gnome.Shell@user.service
+\ No newline at end of file
++Requires=org.gnome.Shell@ubuntu.service
+diff --git a/data/gnome.session.desktop b/data/ubuntu.session.desktop
+similarity index 57%
+copy from data/gnome.session.desktop
+copy to data/ubuntu.session.desktop
+index 1a084cf..e4fb6e2 100644
+--- a/data/gnome.session.desktop
++++ b/data/ubuntu.session.desktop
+@@ -1,2 +1,2 @@
+ [GNOME Session]
+-Name=GNOME
++Name=Ubuntu
+diff --git a/po/POTFILES.in b/po/POTFILES.in
+index 3ac7781..6c96ab9 100644
+--- a/po/POTFILES.in
++++ b/po/POTFILES.in
+@@ -3,6 +3,8 @@
+ data/gnome.desktop.in.in
+ data/gnome.session.desktop
+ data/org.gnome.SessionManager.gschema.xml
++data/ubuntu.desktop.in.in
++data/ubuntu.session.desktop
+ gnome-session/gsm-manager.c
+ gnome-session/gsm-util.c
+ gnome-session/leader-main.c
+diff --git a/po/POTFILES.skip b/po/POTFILES.skip
+index 33d3f0a..b1e5afe 100644
+--- a/po/POTFILES.skip
++++ b/po/POTFILES.skip
+@@ -5,3 +5,5 @@ data/gnome-custom-session.desktop.in
+ data/gnome.desktop.in
+ data/gnome-dummy.session.desktop.in
+ data/gnome.session.desktop.in
++data/ubuntu.desktop.in
++data/ubuntu.session.desktop.in
