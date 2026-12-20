@@ -91,16 +91,28 @@ The Debian `unified-menu=false` GSettings override is kept in
 The build carries the patches needed to keep the Ubuntu session and
 desktop integration working: `ubuntu-sessions.patch` and
 `ignore_gsettings_region.patch` for gnome-session, the Ubuntu lock-on-
-suspend and brown accent schema patches, the gnome-shell session-mode
-patch (Yaru/GDM theme and icons resources, debugFlags, GDM alternatives),
-the gjs low-memory GC thread patch rebased to 1.90.2, the
-xdg-desktop-portal permissions-ID patch series from Ubuntu (PR #1764)
-plus the defer-backend-activation patch adapted to 1.22.1, mutter's snapd
+suspend schema patch, the gnome-shell session-mode patch (GDM theme and
+icons resources, debugFlags, GDM alternatives), the gjs low-memory GC
+thread patch rebased to 1.90.2, the xdg-desktop-portal permissions-ID
+patch series from Ubuntu (PR #1764) plus the
+defer-backend-activation patch adapted to 1.22.1, mutter's snapd
 application-ID lookup patch with the non-desktop snap fallback, and the
 gnome-settings-daemon media-keys terminal shortcut and snap calculator
 desktop-name patches. The Ubuntu gsettings overrides for
 gsettings-desktop-schemas and gnome-shell are installed as well (mutter
 51 removed the old experimental-features override).
+
+The upstream-stable runtime uses upstream Adwaita defaults instead of
+Yaru: `ubuntu.json` and `initial-setup.json` carry no theme overrides,
+the GDM theme/icon resource symlinks point at the upstream
+`gnome-shell-theme.gresource` and `gnome-shell-icons.gresource`, and a
+late-sorting `99_ubuntu-core-desktop-upstream-theme.gschema.override`
+sets the base, `:ubuntu` and `:GNOME-Greeter` interface themes to
+Adwaita, accent-color to blue and the sound theme to freedesktop.
+`yaru-theme-gtk`, `yaru-theme-gnome-shell` and `yaru-theme-icon` are
+removed from the Resolute roots and excluded from the support closure;
+`ubuntu-session` still declares a hard Depends on
+`yaru-theme-gnome-shell`, so the closure filter drops it explicitly.
 
 Limitations: most other Ubuntu patches are not carried, so Ubuntu-only
 behaviour is lost unless it is in the upstream release or the few patches

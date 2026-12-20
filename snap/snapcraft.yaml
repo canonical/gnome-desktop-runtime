@@ -545,6 +545,30 @@ parts:
       [org.gnome.desktop.default-applications.terminal]
       exec = 'gnome-terminal -- /snap/distrobox/current/bin/toolbox-shell'
       EOF
+      # The upstream-stable runtime uses clean Adwaita defaults. Override
+      # the Yaru/accent defaults installed by ubuntu-settings with a
+      # late-sorting file so it wins over 10_ubuntu-settings and the
+      # extension overrides.
+      cat > "$CRAFT_PRIME/usr/share/glib-2.0/schemas/99_ubuntu-core-desktop-upstream-theme.gschema.override" <<'EOF'
+      [org.gnome.desktop.interface]
+      gtk-theme = 'Adwaita'
+      icon-theme = 'Adwaita'
+      cursor-theme = 'Adwaita'
+      accent-color = 'blue'
+
+      [org.gnome.desktop.sound]
+      theme-name = 'freedesktop'
+
+      [org.gnome.desktop.interface:ubuntu]
+      gtk-theme = 'Adwaita'
+      icon-theme = 'Adwaita'
+      cursor-theme = 'Adwaita'
+
+      [org.gnome.desktop.interface:GNOME-Greeter]
+      gtk-theme = 'Adwaita'
+      icon-theme = 'Adwaita'
+      cursor-theme = 'Adwaita'
+      EOF
       glib_compile_schemas="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/glib-2.0/glib-compile-schemas"
       [ -x "$glib_compile_schemas" ] || glib_compile_schemas="$CRAFT_PRIME/usr/bin/glib-compile-schemas"
       LD_LIBRARY_PATH="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/usr/lib:$CRAFT_PRIME/lib" \
@@ -563,19 +587,15 @@ parts:
       test -s "$CRAFT_PRIME/usr/share/applications/mimeinfo.cache"
 
       gnome_shell_data="$CRAFT_PRIME/usr/share/gnome-shell"
-      ln -sfn theme/Yaru/gnome-shell-theme.gresource \
+      ln -sfn gnome-shell-theme.gresource \
         "$gnome_shell_data/gdm-theme.gresource"
-      ln -sfn theme/Yaru/gnome-shell-icons.gresource \
+      ln -sfn gnome-shell-icons.gresource \
         "$gnome_shell_data/gdm-icons.gresource"
 
       initial_setup_mode="$gnome_shell_data/modes/initial-setup.json"
       mkdir -p "$(dirname "$initial_setup_mode")"
       cat > "$initial_setup_mode" <<'EOF'
       {
-      "stylesheetName": "Yaru/gnome-shell.css",
-      "colorScheme": "prefer-light",
-      "themeResourceName": "theme/Yaru/gnome-shell-theme.gresource",
-      "iconsResourceName": "theme/Yaru/gnome-shell-icons.gresource",
           "hasWindows": true,
           "components": ["networkAgent"],
           "panel": { "left": [],

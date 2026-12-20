@@ -221,8 +221,6 @@ build_module() {
         gsettings-desktop-schemas)
             apply_patch gsettings-desktop-schemas \
                 "$PATCHES/gsettings-desktop-schemas-ubuntu-lock-on-suspend.patch"
-            apply_patch gsettings-desktop-schemas \
-                "$PATCHES/gsettings-desktop-schemas-brown-accent.patch"
             meson_build gsettings-desktop-schemas "lib/$TRIPLET" \
                 -Dintrospection=true
             ;;
@@ -693,7 +691,7 @@ if [ "${UPSTREAM_SKIP_DEBS:-0}" != 1 ]; then
         --rebuilt-sources-file "$FILES/rebuilt-source-packages.txt" \
         --explicit-base-roots "fonts-ubuntu,xkb-data,rust-coreutils" \
         --keep-binary-packages "libaccountsservice0,libgexiv2-2" \
-        --exclude-binary-packages "heif-gdk-pixbuf,libjxl-gdk-pixbuf,webp-pixbuf-loader,librsvg2-common,heif-thumbnailer" \
+        --exclude-binary-packages "heif-gdk-pixbuf,libjxl-gdk-pixbuf,webp-pixbuf-loader,librsvg2-common,heif-thumbnailer,yaru-theme-gtk,yaru-theme-gnome-shell,yaru-theme-icon" \
         --stage "$STAGE" \
         --work-dir "$BUILD/resolute-debs"
 fi

@@ -9,9 +9,6 @@ xbrlapi
 libgl1-mesa-dri
 rust-coreutils
 zenity
-yaru-theme-gtk
-yaru-theme-gnome-shell
-yaru-theme-icon
 ubuntu-settings
 xdg-user-dirs
 pulseaudio-utils
