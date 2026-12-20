@@ -32,7 +32,9 @@ libglib2.0-0t64
 ubuntu-session
 gkbd-capplet
 gnome-menus
-gnome-terminal
+libvte-2.91-0
+libhandy-1-0
+libgtk-3-0t64
 gnome-settings-daemon
 gnome-shell-extension-appindicator
 gnome-shell-extension-desktop-icons-ng

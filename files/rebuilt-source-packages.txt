@@ -30,6 +30,8 @@ gnome-control-center
 gvfs
 tinysparql
 localsearch
+nautilus
+gnome-terminal
 xdg-desktop-portal
 xdg-desktop-portal-gnome
 xdg-desktop-portal-gtk

@@ -63,16 +63,30 @@ sources pinned by the `gnome-build-meta` 51.2 lockfile: wayland,
 wayland-protocols, glib, gsettings-desktop-schemas, pango, gtk4,
 libadwaita, dconf, gjs, gnome-desktop, gexiv2, tecla, accountsservice,
 gnome-settings-daemon, mutter, gnome-shell, gnome-session,
-gnome-control-center, gvfs, tinysparql, localsearch, the xdg-desktop-portal
-stack and gdm, plus gnome-keyring, gcr4, libsecret, evolution-data-server,
-gnome-online-accounts, msgraph, libgweather and gweather-locations,
-gnome-bluetooth, gnome-autoar, libsoup and libnotify. `scripts/build-upstream-gnome.sh`
+gnome-control-center, gvfs, tinysparql, localsearch, nautilus,
+gnome-terminal, the xdg-desktop-portal stack and gdm, plus gnome-keyring,
+gcr4, libsecret, evolution-data-server, gnome-online-accounts, msgraph,
+libgweather and gweather-locations, gnome-bluetooth, gnome-autoar, libsoup
+and libnotify. `scripts/build-upstream-gnome.sh`
 drives the build; `upstream/` (copied into the staged project by
 `build-snap.sh`) holds the lockfile and is not committed.
 `gnome-shell-ubuntu-extensions` 51 comes from Ubuntu Tenacious source.
 Remaining non-GNOME support packages are extracted from Resolute through
 a filtered deb closure (`scripts/stage-resolute-debs.py`); old GNOME 50
 debs are excluded and source-built files win.
+
+Nautilus 51.2 and gnome-terminal 3.60.0 are built from the lockfile with
+no Ubuntu patches. Nautilus uses the lockfile's pinned `subprojects/libgxdp`
+checkout and is also the GNOME FileChooser portal backend:
+`xdg-desktop-portal-gnome` delegates FileChooser to `org.gnome.Nautilus`,
+and the session snap's confined `nautilus-service` provides that name.
+The runtime snap removes `org.gnome.Nautilus.service` and
+`org.gnome.Terminal.service` because the session snap owns their D-Bus
+activation; `gnome.portal` and `gnome-portals.conf` route FileChooser to
+the GNOME backend. gnome-terminal links the Resolute VTE 2.91, libhandy
+and GTK3 runtime libraries, and its Resolute deb is no longer staged.
+The Debian `unified-menu=false` GSettings override is kept in
+`files/gsettings/`.
 
 The build carries the patches needed to keep the Ubuntu session and
 desktop integration working: `ubuntu-sessions.patch` and
@@ -96,7 +110,7 @@ gnome-settings-daemon's Ubuntu locale patches and glib's desktop-file
 fallbacks are not ported, and gdm carries only the auth-config-debian hook
 (plus Ubuntu path configuration) rather than the full Ubuntu gdm patch
 series. libaccountsservice0 and libgexiv2-2 from Resolute are kept
-alongside the new libraries so Resolute malcontent and nautilus plugins
+alongside the new libraries so Resolute malcontent and extension modules
 keep loading.
 
 Build locally with `./go-build`.

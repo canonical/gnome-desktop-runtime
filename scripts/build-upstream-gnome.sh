@@ -460,6 +460,24 @@ build_module() {
                 -Diptc=disabled -Dman=false \
                 -Dfunctional_tests=false -Dsandbox_tests=false
             ;;
+        nautilus)
+            # Nautilus 51.2 is also the GNOME FileChooser portal backend.
+            # fetch-upstream-module.py places the lockfile's pinned libgxdp
+            # subproject in subprojects/libgxdp; no Ubuntu patches.
+            meson_build nautilus "lib/$TRIPLET" \
+                -Ddocs=false -Dtests=none -Dselinux=disabled \
+                -Dcloudproviders=disabled -Dextensions=true \
+                -Dintrospection=true
+            ;;
+        gnome-terminal)
+            # Upstream 3.60.0 replaces the Resolute 3.58.0 deb; no Ubuntu
+            # patches.  Keep the system VTE 2.91 dependency instead of the
+            # bundled subproject, and skip docs/help and the Nautilus
+            # extension.
+            meson_build gnome-terminal "lib/$TRIPLET" \
+                -Dnautilus_extension=false -Ddocs=false \
+                -Dsearch_provider=true -Ddbg=false
+            ;;
         xdg-desktop-portal)
             while IFS= read -r portal_patch; do
                 [ -n "$portal_patch" ] || continue
@@ -607,6 +625,8 @@ MODULES=(
     gvfs
     tinysparql
     localsearch
+    nautilus
+    gnome-terminal
     xdg-desktop-portal
     xdg-desktop-portal-gnome
     xdg-desktop-portal-gtk

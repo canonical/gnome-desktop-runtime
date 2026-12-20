@@ -92,6 +92,7 @@ parts:
       - jq
       - gsettings-desktop-schemas
       - gzip
+      - itstool
       - libaccountsservice-dev
       - libadwaita-1-dev
       - libarchive-dev
@@ -185,6 +186,7 @@ parts:
       - libgudev-1.0-dev
       - libgweather-4-dev
       - libgxps-dev
+      - libhandy-1-dev
       - libharfbuzz-dev
       - libheif-dev
       - libibus-1.0-dev
@@ -231,6 +233,8 @@ parts:
       - libpolkit-agent-1-dev
       - libpolkit-gobject-1-dev
       - libpoppler-glib-dev
+      - libportal-dev
+      - libportal-gtk4-dev
       - libpsl-dev
       - libpulse-dev
       - libpwquality-dev
@@ -259,6 +263,7 @@ parts:
       - libusb-1.0-0-dev
       - libusbmuxd-dev
       - libvala-0.56-dev
+      - libvte-2.91-dev
       - libvulkan-dev
       - libwacom-dev
       - libwayland-bin
