@@ -1,0 +1,538 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Thu, 14 Aug 2025 03:17:50 +0200
+Subject: document-portal: Use app permissions ID instead of app ID for
+ permissions
+
+When getting or setting an application permission, we relied on its app
+ID, but as per the introduction of the permissions ID we should now use
+it instead.
+
+The value is just really an app ID for flatpaks while it's based on the
+snap name for snaps
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/document-portal/document-portal.c b/document-portal/document-portal.c
+index e877136..d165c40 100644
+--- a/document-portal/document-portal.c
++++ b/document-portal/document-portal.c
+@@ -98,16 +98,16 @@ persist_entry (PermissionDbEntry *entry)
+ static void
+ do_set_permissions (PermissionDbEntry    *entry,
+                     const char        *doc_id,
+-                    const char        *app_id,
++                    const char        *permissions_id,
+                     DocumentPermissionFlags perms)
+ {
+   g_autofree const char **perms_s = xdg_unparse_permissions (perms);
+ 
+   g_autoptr(PermissionDbEntry) new_entry = NULL;
+ 
+-  g_debug ("set_permissions %s %s %x", doc_id, app_id, perms);
++  g_debug ("set_permissions %s %s %x", doc_id, permissions_id, perms);
+ 
+-  new_entry = permission_db_entry_set_app_permissions (entry, app_id, perms_s);
++  new_entry = permission_db_entry_set_app_permissions (entry, permissions_id, perms_s);
+   permission_db_set_entry (db, doc_id, new_entry);
+ 
+   if (persist_entry (new_entry))
+@@ -116,7 +116,7 @@ do_set_permissions (PermissionDbEntry    *entry,
+                                                 TABLE_NAME,
+                                                 FALSE,
+                                                 doc_id,
+-                                                app_id,
++                                                permissions_id,
+                                                 perms_s,
+                                                 NULL,
+                                                 NULL, NULL);
+@@ -129,6 +129,7 @@ portal_grant_permissions (GDBusMethodInvocation *invocation,
+                           XdpAppInfo            *app_info)
+ {
+   const char *target_app_id;
++  const char *target_permissions_id;
+   const char *id;
+   g_autofree const char **permissions = NULL;
+   DocumentPermissionFlags perms;
+@@ -150,11 +151,12 @@ portal_grant_permissions (GDBusMethodInvocation *invocation,
+         return;
+       }
+ 
+-    if (!xdp_is_valid_app_id (target_app_id))
++    target_permissions_id = target_app_id;
++    if (!xdp_is_valid_permissions_id (target_permissions_id))
+       {
+         g_dbus_method_invocation_return_error (invocation,
+                                                XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+-                                               "'%s' is not a valid app name", target_app_id);
++                                               "'%s' is not a valid app permissions ID", target_permissions_id);
+         return;
+       }
+ 
+@@ -175,12 +177,12 @@ portal_grant_permissions (GDBusMethodInvocation *invocation,
+         return;
+       }
+ 
+-    do_set_permissions (entry, id, target_app_id,
+-                        perms | document_entry_get_permissions_by_app_id (entry, target_app_id));
++    do_set_permissions (entry, id, target_permissions_id,
++                        perms | document_entry_get_permissions_by_app_permissions_id (entry, target_permissions_id));
+   }
+ 
+   /* Invalidate with lock dropped to avoid deadlock */
+-  xdp_fuse_invalidate_doc_app (id, target_app_id);
++  xdp_fuse_invalidate_doc_app (id, target_permissions_id);
+ 
+   g_dbus_method_invocation_return_value (invocation, g_variant_new ("()"));
+ }
+@@ -190,8 +192,9 @@ portal_revoke_permissions (GDBusMethodInvocation *invocation,
+                            GVariant              *parameters,
+                            XdpAppInfo            *app_info)
+ {
+-  const char *app_id = xdp_app_info_get_id (app_info);
++  const char *permissions_id = xdp_app_info_get_permissions_id (app_info);
+   const char *target_app_id;
++  const char *target_permissions_id;
+   const char *id;
+   g_autofree const char **permissions = NULL;
+   g_autoptr(GError) error = NULL;
+@@ -213,11 +216,12 @@ portal_revoke_permissions (GDBusMethodInvocation *invocation,
+         return;
+       }
+ 
+-    if (!xdp_is_valid_app_id (target_app_id))
++    target_permissions_id = target_app_id;
++    if (!xdp_is_valid_permissions_id (target_permissions_id))
+       {
+         g_dbus_method_invocation_return_error (invocation,
+                                                XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+-                                               "'%s' is not a valid app name", target_app_id);
++                                               "'%s' is not a valid app permissions ID", target_permissions_id);
+         return;
+       }
+ 
+@@ -231,7 +235,7 @@ portal_revoke_permissions (GDBusMethodInvocation *invocation,
+     /* Must have grant-permissions, or be itself */
+     if (!document_entry_has_permissions (entry, app_info,
+                                     DOCUMENT_PERMISSION_FLAGS_GRANT_PERMISSIONS) ||
+-        g_strcmp0 (app_id, target_app_id) == 0)
++        g_strcmp0 (permissions_id, target_permissions_id) == 0)
+       {
+         g_dbus_method_invocation_return_error (invocation,
+                                                XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_NOT_ALLOWED,
+@@ -239,12 +243,12 @@ portal_revoke_permissions (GDBusMethodInvocation *invocation,
+         return;
+       }
+ 
+-    do_set_permissions (entry, id, target_app_id,
+-                        ~perms & document_entry_get_permissions_by_app_id (entry, target_app_id));
++    do_set_permissions (entry, id, target_permissions_id,
++                        ~perms & document_entry_get_permissions_by_app_permissions_id (entry, target_permissions_id));
+   }
+ 
+   /* Invalidate with lock dropped to avoid deadlock */
+-  xdp_fuse_invalidate_doc_app (id, target_app_id);
++  xdp_fuse_invalidate_doc_app (id, target_permissions_id);
+ 
+   g_dbus_method_invocation_return_value (invocation, g_variant_new ("()"));
+ }
+@@ -690,7 +694,7 @@ metadata_check_file_access (const char *keyfile_path,
+  * to (e.g. when the app has a more strict access but the file is
+  * still accessible) */
+ static gboolean
+-app_has_file_access_fallback (const char *target_app_id,
++app_has_file_access_fallback (const char *target_permissions_id,
+                               DocumentPermissionFlags target_perms,
+                               const char *path)
+ {
+@@ -711,10 +715,10 @@ app_has_file_access_fallback (const char *target_app_id,
+   if (g_str_has_prefix (path, "/usr") || g_str_has_prefix (path, "/app") || g_str_has_prefix (path, "/tmp"))
+     return FALSE;
+ 
+-  user_metadata = g_build_filename (user_installation, "app", target_app_id, "current/active/metadata", NULL);
+-  system_metadata = g_build_filename (system_installation, "app", target_app_id, "current/active/metadata", NULL);
+-  user_override = g_build_filename (user_installation, "overrides", target_app_id, NULL);
+-  system_override = g_build_filename (system_installation, "overrides", target_app_id, NULL);
++  user_metadata = g_build_filename (user_installation, "app", target_permissions_id, "current/active/metadata", NULL);
++  system_metadata = g_build_filename (system_installation, "app", target_permissions_id, "current/active/metadata", NULL);
++  user_override = g_build_filename (user_installation, "overrides", target_permissions_id, NULL);
++  system_override = g_build_filename (system_installation, "overrides", target_permissions_id, NULL);
+   user_global_override = g_build_filename (user_installation, "overrides", "global", NULL);
+   system_global_override = g_build_filename (system_installation, "overrides", "global", NULL);
+ 
+@@ -745,7 +749,7 @@ app_has_file_access_fallback (const char *target_app_id,
+ 
+ 
+ static gboolean
+-app_has_file_access (const char *target_app_id,
++app_has_file_access (const char *target_permissions_id,
+                      DocumentPermissionFlags target_perms,
+                      const char *path)
+ {
+@@ -753,19 +757,20 @@ app_has_file_access (const char *target_app_id,
+   g_autofree char *res = NULL;
+   g_autofree char *arg = NULL;
+ 
+-  if (target_app_id == NULL || !xdp_is_valid_app_id (target_app_id))
++  if (target_permissions_id == NULL ||
++      !xdp_is_valid_permissions_id (target_permissions_id))
+     return FALSE;
+ 
+-  if (g_str_has_prefix (target_app_id, "snap."))
++  if (g_str_has_prefix (target_permissions_id, "snap."))
+     {
+       res = xdp_spawn (&error, "snap", "routine", "file-access",
+-                        target_app_id + strlen ("snap."), path, NULL);
++                        target_permissions_id + strlen ("snap."), path, NULL);
+     }
+   else
+     {
+       /* First we try flatpak info --file-access=PATH APPID, which is supported on new versions */
+       arg = g_strdup_printf ("--file-access=%s", path);
+-      res = xdp_spawn (&error, "flatpak", "info", arg, target_app_id, NULL);
++      res = xdp_spawn (&error, "flatpak", "info", arg, target_permissions_id, NULL);
+     }
+ 
+   if (res)
+@@ -784,7 +789,7 @@ app_has_file_access (const char *target_app_id,
+ 
+   /* Secondly we fall back to a simple check that will not be perfect but should not
+      cause false positives. */
+-  return app_has_file_access_fallback (target_app_id, target_perms, path);
++  return app_has_file_access_fallback (target_permissions_id, target_perms, path);
+ }
+ 
+ static void
+@@ -795,6 +800,7 @@ portal_add_full (GDBusMethodInvocation *invocation,
+   g_autoptr(GVariant) array = NULL;
+   guint32 flags;
+   const char *target_app_id;
++  const char *target_permissions_id;
+   g_autofree const char **permissions = NULL;
+   DocumentPermissionFlags target_perms;
+   gsize n_args;
+@@ -863,7 +869,9 @@ portal_add_full (GDBusMethodInvocation *invocation,
+         fd[i] = -1;
+     }
+ 
+-  ids = document_add_full (fd, NULL, NULL, documents_flags, n_args, app_info, target_app_id, target_perms, &error);
++  target_permissions_id = target_app_id;
++  ids = document_add_full (fd, NULL, NULL, documents_flags, n_args, app_info,
++                           target_permissions_id, target_perms, &error);
+ 
+   if (ids == NULL)
+     {
+@@ -893,11 +901,11 @@ document_add_full (int                      *fd,
+                    DocumentAddFullFlags     *documents_flags,
+                    int                       n_args,
+                    XdpAppInfo               *app_info,
+-                   const char               *target_app_id,
++                   const char               *target_permissions_id,
+                    DocumentPermissionFlags   target_perms,
+                    GError                  **error)
+ {
+-  const char *app_id = xdp_app_info_get_id (app_info);
++  const char *permissions_id = xdp_app_info_get_permissions_id (app_info);
+   g_autoptr(GPtrArray) ids = g_ptr_array_new_with_free_func (g_free);
+   g_autoptr(GPtrArray) paths = g_ptr_array_new_with_free_func (g_free);
+   g_autoptr(GPtrArray) handles = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
+@@ -1024,7 +1032,7 @@ document_add_full (int                      *fd,
+         g_assert (path != NULL);
+ 
+         if (as_needed_by_app &&
+-            app_has_file_access (target_app_id, target_perms, path))
++            app_has_file_access (target_permissions_id, target_perms, path))
+           {
+             g_free (g_ptr_array_index(ids,i));
+             g_ptr_array_index(ids,i) = g_strdup ("");
+@@ -1036,7 +1044,7 @@ document_add_full (int                      *fd,
+             char *id = do_create_doc (&real_dir_st_bufs[i], g_ptr_array_index (handles, i), path, reuse_existing, persistent, is_dir);
+             g_ptr_array_index(ids,i) = id;
+ 
+-            if (app_id[0] != '\0' && g_strcmp0 (app_id, target_app_id) != 0)
++            if (permissions_id[0] != '\0' && g_strcmp0 (permissions_id, target_permissions_id) != 0)
+               {
+                 DocumentPermissionFlags caller_perms = caller_base_perms;
+ 
+@@ -1044,13 +1052,13 @@ document_add_full (int                      *fd,
+                   caller_perms |= caller_write_perms;
+ 
+                 g_autoptr(PermissionDbEntry) entry = permission_db_lookup (db, id);;
+-                do_set_permissions (entry, id, app_id, caller_perms);
++                do_set_permissions (entry, id, permissions_id, caller_perms);
+               }
+ 
+-            if (target_app_id[0] != '\0' && target_perms != 0)
++            if (target_permissions_id[0] != '\0' && target_perms != 0)
+               {
+                 g_autoptr(PermissionDbEntry) entry = permission_db_lookup (db, id);
+-                do_set_permissions (entry, id, target_app_id, target_perms);
++                do_set_permissions (entry, id, target_permissions_id, target_perms);
+               }
+           }
+       }
+@@ -1066,10 +1074,10 @@ document_add_full (int                      *fd,
+         continue;
+ 
+       xdp_fuse_invalidate_doc_app (id, NULL);
+-      if (app_id[0] != '\0')
+-        xdp_fuse_invalidate_doc_app (id, app_id);
+-      if (target_app_id[0] != '\0' && target_perms != 0)
+-        xdp_fuse_invalidate_doc_app (id, target_app_id);
++      if (permissions_id[0] != '\0')
++        xdp_fuse_invalidate_doc_app (id, permissions_id);
++      if (target_permissions_id[0] != '\0' && target_perms != 0)
++        xdp_fuse_invalidate_doc_app (id, target_permissions_id);
+     }
+ 
+   g_ptr_array_index(ids,n_args) = NULL;
+@@ -1082,7 +1090,7 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+                        GVariant              *parameters,
+                        XdpAppInfo            *app_info)
+ {
+-  const char *app_id = xdp_app_info_get_id (app_info);
++  const char *permissions_id = xdp_app_info_get_permissions_id (app_info);
+   GDBusMessage *message;
+   GUnixFDList *fd_list;
+   int parent_fd_id, parent_fd, fds_len;
+@@ -1094,6 +1102,7 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+   guint32 flags = 0;
+   const char *filename;
+   const char *target_app_id;
++  const char *target_permissions_id;
+   g_autofree const char **permissions = NULL;
+   g_autofree char *id = NULL;
+   g_autofree char *path = NULL;
+@@ -1196,8 +1205,10 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+ 
+     XDP_AUTOLOCK (db);
+ 
++    target_permissions_id = target_app_id;
++
+     if (as_needed_by_app &&
+-        app_has_file_access (target_app_id, target_perms, path))
++        app_has_file_access (target_permissions_id, target_perms, path))
+       {
+         id = g_strdup ("");
+       }
+@@ -1205,16 +1216,16 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+       {
+         id = do_create_doc (&parent_st_buf, handle, path, reuse_existing, persistent, FALSE);
+ 
+-        if (app_id[0] != '\0' && g_strcmp0 (app_id, target_app_id) != 0)
++        if (permissions_id[0] != '\0' && g_strcmp0 (permissions_id, target_permissions_id) != 0)
+           {
+             g_autoptr(PermissionDbEntry) entry = permission_db_lookup (db, id);;
+-            do_set_permissions (entry, id, app_id, caller_perms);
++            do_set_permissions (entry, id, permissions_id, caller_perms);
+           }
+ 
+-        if (target_app_id[0] != '\0' && target_perms != 0)
++        if (target_permissions_id[0] != '\0' && target_perms != 0)
+           {
+             g_autoptr(PermissionDbEntry) entry = permission_db_lookup (db, id);
+-            do_set_permissions (entry, id, target_app_id, target_perms);
++            do_set_permissions (entry, id, target_permissions_id, target_perms);
+           }
+       }
+   }
+@@ -1225,10 +1236,10 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+   if (*id != 0)
+     {
+       xdp_fuse_invalidate_doc_app (id, NULL);
+-      if (app_id[0] != '\0')
+-        xdp_fuse_invalidate_doc_app (id, app_id);
+-      if (target_app_id[0] != '\0' && target_perms != 0)
+-        xdp_fuse_invalidate_doc_app (id, target_app_id);
++      if (permissions_id[0] != '\0')
++        xdp_fuse_invalidate_doc_app (id, permissions_id);
++      if (target_permissions_id[0] != '\0' && target_perms != 0)
++        xdp_fuse_invalidate_doc_app (id, target_permissions_id);
+     }
+ 
+   g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{sv}"));
+@@ -1424,18 +1435,21 @@ portal_lookup (GDBusMethodInvocation *invocation,
+ static GVariant *
+ get_app_permissions (PermissionDbEntry *entry)
+ {
+-  g_autofree const char **apps = NULL;
++  g_autofree const char **apps_permissions_ids = NULL;
+   GVariantBuilder builder;
+   int i;
+ 
+-  apps = permission_db_entry_list_apps (entry);
++  apps_permissions_ids = permission_db_entry_list_apps (entry);
+   g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{sas}"));
+ 
+-  for (i = 0; apps[i] != NULL; i++)
++  for (i = 0; apps_permissions_ids[i] != NULL; i++)
+     {
+-      g_autofree const char **permissions = permission_db_entry_list_permissions (entry, apps[i]);
++      g_autofree const char **permissions =
++        permission_db_entry_list_permissions (entry, apps_permissions_ids[i]);
+       g_variant_builder_add_value (&builder,
+-                                   g_variant_new ("{s^as}", apps[i], permissions));
++                                   g_variant_new ("{s^as}",
++                                                  apps_permissions_ids[i],
++                                                  permissions));
+     }
+ 
+   return g_variant_builder_end (&builder);
+@@ -1510,9 +1524,15 @@ portal_list (GDBusMethodInvocation *invocation,
+   XDP_AUTOLOCK (db);
+ 
+   if (g_strcmp0 (app_id, "") == 0)
+-    ids = permission_db_list_ids (db);
++    {
++      ids = permission_db_list_ids (db);
++    }
+   else
+-    ids = permission_db_list_ids_by_app (db, app_id);
++    {
++      const char *permissions_id = app_id;
++
++      ids = permission_db_list_ids_by_app (db, permissions_id);
++    }
+ 
+   g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{say}"));
+   for (i = 0; ids[i]; i++)
+@@ -1558,16 +1578,16 @@ get_host_path_internal (GDBusMethodInvocation *invocation,
+ 
+   if (!xdp_app_info_is_host (app_info))
+     {
+-      g_autofree const char **apps = NULL;
+-      const char *app_id = NULL;
++      g_autofree const char **apps_permissions_ids = NULL;
++      const char *permissions_id = NULL;
+       gboolean app_found = FALSE;
+ 
+-      app_id = xdp_app_info_get_id (app_info);
++      permissions_id = xdp_app_info_get_permissions_id (app_info);
+ 
+-      apps = permission_db_entry_list_apps (entry);
+-      for (size_t i = 0; apps[i] != NULL; i++)
++      apps_permissions_ids = permission_db_entry_list_apps (entry);
++      for (size_t i = 0; apps_permissions_ids[i] != NULL; i++)
+         {
+-          if (g_strcmp0 (app_id, apps[i]) == 0)
++          if (g_strcmp0 (permissions_id, apps_permissions_ids[i]) == 0)
+             {
+               app_found = TRUE;
+               break;
+diff --git a/document-portal/document-store.c b/document-portal/document-store.c
+index f3bdd32..e30f8a7 100644
+--- a/document-portal/document-store.c
++++ b/document-portal/document-store.c
+@@ -56,15 +56,15 @@ xdp_parse_permissions (const char **permissions,
+ }
+ 
+ DocumentPermissionFlags
+-document_entry_get_permissions_by_app_id (PermissionDbEntry *entry,
+-                                          const char        *app_id)
++document_entry_get_permissions_by_app_permissions_id (PermissionDbEntry *entry,
++                                                      const char        *permissions_id)
+ {
+   g_autofree const char **permissions = NULL;
+ 
+-  if (g_strcmp0 (app_id, "") == 0)
++  if (g_strcmp0 (permissions_id, "") == 0)
+     return DOCUMENT_PERMISSION_FLAGS_ALL;
+ 
+-  permissions = permission_db_entry_list_permissions (entry, app_id);
++  permissions = permission_db_entry_list_permissions (entry, permissions_id);
+   return xdp_parse_permissions (permissions, NULL);
+ }
+ 
+@@ -77,7 +77,7 @@ document_entry_get_permissions (PermissionDbEntry *entry,
+   if (xdp_app_info_is_host (app_info))
+     return DOCUMENT_PERMISSION_FLAGS_ALL;
+ 
+-  return document_entry_get_permissions_by_app_id (entry, permissions_id);
++  return document_entry_get_permissions_by_app_permissions_id (entry, permissions_id);
+ }
+ 
+ gboolean
+@@ -87,7 +87,7 @@ document_entry_has_permissions_by_app_id (PermissionDbEntry       *entry,
+ {
+   DocumentPermissionFlags current_perms;
+ 
+-  current_perms = document_entry_get_permissions_by_app_id (entry, app_id);
++  current_perms = document_entry_get_permissions_by_app_permissions_id (entry, app_id);
+ 
+   return (current_perms & perms) == perms;
+ }
+diff --git a/document-portal/document-store.h b/document-portal/document-store.h
+index 246cba6..702a12b 100644
+--- a/document-portal/document-store.h
++++ b/document-portal/document-store.h
+@@ -17,8 +17,8 @@ const char **      xdg_unparse_permissions (DocumentPermissionFlags permissions)
+ DocumentPermissionFlags xdp_parse_permissions (const char **permissions,
+                                                GError     **error);
+ 
+-DocumentPermissionFlags document_entry_get_permissions_by_app_id (PermissionDbEntry *entry,
+-                                                                  const char        *app_id);
++DocumentPermissionFlags document_entry_get_permissions_by_app_permissions_id (PermissionDbEntry *entry,
++                                                                              const char        *permissions_id);
+ DocumentPermissionFlags document_entry_get_permissions (PermissionDbEntry *entry,
+                                                         XdpAppInfo        *app_info);
+ gboolean           document_entry_has_permissions (PermissionDbEntry       *entry,
+diff --git a/document-portal/file-transfer.c b/document-portal/file-transfer.c
+index 6b1571c..13bdd5a 100644
+--- a/document-portal/file-transfer.c
++++ b/document-portal/file-transfer.c
+@@ -243,7 +243,7 @@ file_transfer_execute (FileTransfer  *transfer,
+ {
+   DocumentAddFullFlags common_flags;
+   DocumentPermissionFlags perms;
+-  const char *target_app_id;
++  const char *target_permissions_id;
+   int n_fds;
+   g_autofree int *fds = NULL;
+   g_autofree int *parent_devs = NULL;
+@@ -278,7 +278,7 @@ file_transfer_execute (FileTransfer  *transfer,
+   if (transfer->writable)
+     perms |= DOCUMENT_PERMISSION_FLAGS_WRITE;
+ 
+-  target_app_id = xdp_app_info_get_id (target_app_info);
++  target_permissions_id = xdp_app_info_get_permissions_id (target_app_info);
+ 
+   n_fds = transfer->files->len;
+   fds = g_new (int, n_fds);
+@@ -303,7 +303,8 @@ file_transfer_execute (FileTransfer  *transfer,
+       parent_inos[i] = file->parent_ino;
+     }
+ 
+-  ids = document_add_full (fds, parent_devs, parent_inos, documents_flags, n_fds, transfer->app_info, target_app_id, perms, error);
++  ids = document_add_full (fds, parent_devs, parent_inos, documents_flags, n_fds,
++                           transfer->app_info, target_permissions_id, perms, error);
+ 
+   for (i = 0; i < n_fds; i++)
+     close (fds[i]);
+diff --git a/src/xdp-utils.c b/src/xdp-utils.c
+index 706c5f0..13328fe 100644
+--- a/src/xdp-utils.c
++++ b/src/xdp-utils.c
+@@ -447,6 +447,12 @@ xdp_is_valid_app_id (const char *string)
+   return TRUE;
+ }
+ 
++gboolean
++xdp_is_valid_permissions_id (const char *string)
++{
++  return xdp_is_valid_app_id (string);
++}
++
+ gboolean
+ xdp_is_valid_token (const char *string)
+ {
+diff --git a/src/xdp-utils.h b/src/xdp-utils.h
+index f4c444c..ce22256 100644
+--- a/src/xdp-utils.h
++++ b/src/xdp-utils.h
+@@ -37,6 +37,7 @@
+ #include "xdp-types.h"
+ 
+ gboolean xdp_is_valid_app_id (const char *string);
++gboolean xdp_is_valid_permissions_id (const char *string);
+ gboolean xdp_is_valid_token (const char *string);
+ 
+ char *xdp_get_app_id_from_desktop_id (const char *desktop_id);

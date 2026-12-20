@@ -1,0 +1,65 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Thu, 14 Aug 2025 03:28:38 +0200
+Subject: document-portal/permissions-db: Drop unused functions
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/document-portal/permission-db.c b/document-portal/permission-db.c
+index 479772c..1cd1160 100644
+--- a/document-portal/permission-db.c
++++ b/document-portal/permission-db.c
+@@ -1046,37 +1046,6 @@ permission_db_entry_list_permissions (PermissionDbEntry *entry,
+     return g_new0 (const char *, 1);
+ }
+ 
+-gboolean
+-permission_db_entry_has_permission (PermissionDbEntry *entry,
+-                                    const char     *app,
+-                                    const char     *permission)
+-{
+-  g_autofree const char **app_permissions = NULL;
+-
+-  app_permissions = permission_db_entry_list_permissions (entry, app);
+-
+-  return g_strv_contains (app_permissions, permission);
+-}
+-
+-gboolean
+-permission_db_entry_has_permissions (PermissionDbEntry *entry,
+-                                     const char     *app,
+-                                     const char    **permissions)
+-{
+-  g_autofree const char **app_permissions = NULL;
+-  int i;
+-
+-  app_permissions = permission_db_entry_list_permissions (entry, app);
+-
+-  for (i = 0; permissions[i] != NULL; i++)
+-    {
+-      if (!g_strv_contains (app_permissions, permissions[i]))
+-        return FALSE;
+-    }
+-
+-  return TRUE;
+-}
+-
+ static GVariant *
+ make_entry (GVariant *data,
+             GVariant *app_permissions)
+diff --git a/document-portal/permission-db.h b/document-portal/permission-db.h
+index ba8fe2d..6d3338b 100644
+--- a/document-portal/permission-db.h
++++ b/document-portal/permission-db.h
+@@ -86,12 +86,6 @@ GVariant *      permission_db_entry_get_data (PermissionDbEntry *entry);
+ const char **   permission_db_entry_list_apps (PermissionDbEntry *entry);
+ const char **   permission_db_entry_list_permissions (PermissionDbEntry *entry,
+                                                       const char     *app);
+-gboolean        permission_db_entry_has_permission (PermissionDbEntry *entry,
+-                                                    const char     *app,
+-                                                    const char     *permission);
+-gboolean        permission_db_entry_has_permissions (PermissionDbEntry *entry,
+-                                                     const char     *app,
+-                                                     const char    **permissions);
+ GString *       permission_db_entry_print_string (PermissionDbEntry *entry,
+                                                   GString        *string);
+ 

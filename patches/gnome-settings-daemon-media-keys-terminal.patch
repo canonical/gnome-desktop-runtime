@@ -1,0 +1,108 @@
+From: Ubuntu Desktop Team <ubuntu-desktop@lists.ubuntu.com>
+Date: Thu, 26 Jul 2018 16:19:06 +0100
+Subject: media-keys: restore terminal keyboard shortcut schema
+
+---
+ ...settings-daemon.plugins.media-keys.gschema.xml.in | 10 ++++++++++
+ plugins/media-keys/gsd-media-keys-manager.c          | 20 ++++++++++++++++++++
+ plugins/media-keys/media-keys.h                      |  1 +
+ plugins/media-keys/shortcuts-list.h                  |  1 +
+ 4 files changed, 32 insertions(+)
+
+diff --git a/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in b/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in
+index 713ea72..61cd444 100644
+--- a/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in
++++ b/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in
+@@ -96,6 +96,11 @@
+       <summary>Microphone mute/unmute</summary>
+       <description>Binding to mute/unmute the microphone.</description>
+     </key>
++    <key name="terminal" type="s">
++      <default>'&lt;Primary&gt;&lt;Alt&gt;t'</default>
++      <summary>Launch terminal</summary>
++      <description>Binding to launch the terminal.</description>
++    </key>
+     <key name="www" type="s">
+       <default>'XF86WWW'</default>
+       <summary>Launch web browser</summary>
+@@ -292,6 +297,11 @@
+       <summary>Microphone mute/unmute</summary>
+       <description>Binding to mute/unmute the microphone.</description>
+     </key>
++    <key name="terminal" type="as">
++      <default>['&lt;Primary&gt;&lt;Alt&gt;t']</default>
++      <summary>Launch terminal</summary>
++      <description>Binding to launch the terminal.</description>
++    </key>
+     <key name="www" type="as">
+       <default>['']</default>
+       <summary>Launch web browser</summary>
+diff --git a/plugins/media-keys/gsd-media-keys-manager.c b/plugins/media-keys/gsd-media-keys-manager.c
+index 35d8ba4..7a74670 100644
+--- a/plugins/media-keys/gsd-media-keys-manager.c
++++ b/plugins/media-keys/gsd-media-keys-manager.c
+@@ -1184,6 +1184,22 @@ gnome_session_shutdown_cb (GObject *source_object,
+         }
+ }
+ 
++static void
++do_terminal_action (GsdMediaKeysManager *manager)
++{
++        GSettings *settings;
++        char *term;
++
++        settings = g_settings_new ("org.gnome.desktop.default-applications.terminal");
++        term = g_settings_get_string (settings, "exec");
++
++        if (term)
++        execute (manager, term, FALSE);
++
++        g_free (term);
++        g_object_unref (settings);
++}
++
+ static void
+ gnome_session_shutdown (GsdMediaKeysManager *manager)
+ {
+@@ -2493,6 +2509,9 @@ do_action (GsdMediaKeysManager *manager,
+         case HELP_KEY:
+                 do_url_action (manager, "ghelp", timestamp);
+                 break;
++        case TERMINAL_KEY:
++                do_terminal_action (manager);
++                break;
+         case WWW_KEY:
+                 do_url_action (manager, "http", timestamp);
+                 break;
+@@ -3061,6 +3080,7 @@ migrate_keybinding_settings (void)
+                 { "volume-mute",                "volume-mute",                  map_keybinding },
+                 { "volume-up",                  "volume-up",                    map_keybinding },
+                 { "mic-mute",                   "mic-mute",                     map_keybinding },
++                { "terminal",                   "terminal",                     map_keybinding },
+                 { "www",                        "www",                          map_keybinding },
+                 { "magnifier",                  "magnifier",                    map_keybinding },
+                 { "screenreader",               "screenreader",                 map_keybinding },
+diff --git a/plugins/media-keys/media-keys.h b/plugins/media-keys/media-keys.h
+index a8aa189..981af6f 100644
+--- a/plugins/media-keys/media-keys.h
++++ b/plugins/media-keys/media-keys.h
+@@ -44,6 +44,7 @@ typedef enum {
+         CONTROL_CENTER_KEY,
+         SCREENSAVER_KEY,
+         HELP_KEY,
++        TERMINAL_KEY,
+         WWW_KEY,
+         PLAY_KEY,
+         PAUSE_KEY,
+diff --git a/plugins/media-keys/shortcuts-list.h b/plugins/media-keys/shortcuts-list.h
+index 74e9a06..7405f8d 100644
+--- a/plugins/media-keys/shortcuts-list.h
++++ b/plugins/media-keys/shortcuts-list.h
+@@ -68,6 +68,7 @@ static struct {
+         { CONTROL_CENTER_KEY, "control-center", TRUE, GSD_ACTION_MODE_LAUNCHER, META_KEY_BINDING_IGNORE_AUTOREPEAT },
+         { SCREENSAVER_KEY, "screensaver", TRUE, SCREENSAVER_MODE, META_KEY_BINDING_IGNORE_AUTOREPEAT },
+         { HELP_KEY, "help", FALSE, GSD_ACTION_MODE_LAUNCHER, META_KEY_BINDING_IGNORE_AUTOREPEAT },
++        { TERMINAL_KEY, "terminal", FALSE, GSD_ACTION_MODE_LAUNCHER, META_KEY_BINDING_IGNORE_AUTOREPEAT },
+         { WWW_KEY, "www", TRUE, GSD_ACTION_MODE_LAUNCHER, META_KEY_BINDING_IGNORE_AUTOREPEAT },
+         { PLAY_KEY, "play", TRUE, SHELL_ACTION_MODE_ALL, META_KEY_BINDING_IGNORE_AUTOREPEAT },
+         { PAUSE_KEY, "pause", TRUE, SHELL_ACTION_MODE_ALL, META_KEY_BINDING_IGNORE_AUTOREPEAT },

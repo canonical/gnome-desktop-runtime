@@ -1,0 +1,98 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Thu, 19 Feb 2026 07:30:00 +0100
+Subject: snap: Use per-sub-app permissions ID for better granularity
+
+When a snap sub-app has a different app name than the snap instance
+name, use "snap.<instance>_<appname>" as the permissions ID instead of
+the plain "snap.<instance>".
+
+For the main cases (where the app name matches the snap instance
+name), the existing "snap.<instance>" ID is preserved, keeping full
+backward compatibility and avoiding permission churn for existing users.
+
+Sub-apps that previously fell back to snap-level permissions will no
+longer share them, which is intentional: each sub-app should own its
+permissions independently.
+
+The logic is applied consistently in both the snap metadata parser
+and the desktop-file based permissions-ID lookup.
+
+Although the files permissions are still shared, because of snapd
+limitation.
+
+A new SNAP_SUB_APP test fixture to verify the sub-app code path
+explicitly.
+
+See: https://github.com/flatpak/xdg-desktop-portal/pull/798
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/document-portal/permission-db.c b/document-portal/permission-db.c
+index c18af34..46f869d 100644
+--- a/document-portal/permission-db.c
++++ b/document-portal/permission-db.c
+@@ -1251,13 +1251,22 @@ permissions_id_for_app_id (const char *app_id)
+   if (g_desktop_app_info_has_key (app_info, "X-SnapInstanceName"))
+     {
+       g_autofree char *snap_instance_name = NULL;
++      g_autofree char *snap_app_name = NULL;
+ 
+       g_debug ("App ID for %s is provided by snap desktop ID", desktop_id);
+ 
+       snap_instance_name = g_desktop_app_info_get_string (app_info,
+                                                           "X-SnapInstanceName");
+       g_return_val_if_fail (snap_instance_name != NULL, g_strdup (app_id));
+-      return g_strconcat ("snap.", snap_instance_name, NULL);
++
++      snap_app_name = g_desktop_app_info_get_string (app_info, "X-SnapAppName");
++      if (snap_app_name && g_str_equal (snap_instance_name, snap_app_name))
++        {
++          /* We optimize the main case so that the old permissions are preserved. */
++          return g_strconcat ("snap.", snap_instance_name, NULL);
++        }
++
++      return g_strconcat ("snap.", snap_instance_name, "_", snap_app_name, NULL);
+     }
+ 
+   return g_strdup (app_id);
+diff --git a/src/xdp-app-info-snap.c b/src/xdp-app-info-snap.c
+index 177949b..554900a 100644
+--- a/src/xdp-app-info-snap.c
++++ b/src/xdp-app-info-snap.c
+@@ -32,6 +32,7 @@
+ 
+ #define SNAP_METADATA_GROUP_INFO "Snap Info"
+ #define SNAP_METADATA_KEY_INSTANCE_NAME "InstanceName"
++#define SNAP_METADATA_KEY_APP_NAME "AppName"
+ #define SNAP_METADATA_KEY_DESKTOP_FILE "DesktopFile"
+ #define SNAP_METADATA_KEY_NETWORK "HasNetworkStatus"
+ 
+@@ -235,6 +236,7 @@ parse_snap_metadata (GKeyFile         *metadata,
+                      GError          **error)
+ {
+   g_autofree char *snap_name = NULL;
++  g_autofree char *snap_app_name = NULL;
+   g_autofree char *app_id = NULL;
+   g_autofree char *permissions_id = NULL;
+   g_autofree char *desktop_id = NULL;
+@@ -248,7 +250,19 @@ parse_snap_metadata (GKeyFile         *metadata,
+   if (snap_name == NULL)
+     return FALSE;
+ 
+-  permissions_id = g_strconcat ("snap.", snap_name, NULL);
++  snap_app_name = g_key_file_get_string (metadata,
++                                         SNAP_METADATA_GROUP_INFO,
++                                         SNAP_METADATA_KEY_APP_NAME,
++                                         NULL);
++
++  if (snap_app_name == NULL || g_str_equal (snap_app_name, snap_name))
++    {
++      permissions_id = g_strconcat ("snap.", snap_name, NULL);
++    }
++  else
++    {
++      permissions_id = g_strconcat ("snap.", snap_name, "_", snap_app_name, NULL);
++    }
+ 
+   desktop_id = g_key_file_get_string (metadata,
+                                       SNAP_METADATA_GROUP_INFO,

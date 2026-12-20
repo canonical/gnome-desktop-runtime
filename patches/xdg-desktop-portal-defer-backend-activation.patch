@@ -12,10 +12,10 @@ frontend, whose Documents D-Bus plug is assigned only to that frontend.
 Open selected files with the access mode requested by FileChooser so
 writable document grants are backed by a writable descriptor.
 diff --git a/document-portal/document-portal.c b/document-portal/document-portal.c
-index 3e726b1..a9f49d5 100644
+index e9d7f2c..4d1cf84 100644
 --- a/document-portal/document-portal.c
 +++ b/document-portal/document-portal.c
-@@ -1106,7 +1106,11 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+@@ -1130,7 +1130,11 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
    filename = g_variant_get_bytestring (filename_v);
  
    /* This is only allowed from the host, or else we could leak existence of files */
@@ -23,7 +23,7 @@ index 3e726b1..a9f49d5 100644
 +  /* The session snap's Documents D-Bus plug is assigned only to its portal
 +   * frontend. */
 +  if (!xdp_app_info_is_host (app_info) &&
-+      g_strcmp0 (xdp_app_info_get_id (app_info),
++      g_strcmp0 (xdp_app_info_get_permissions_id (app_info),
 +                 "snap.ubuntu-desktop-session") != 0)
      {
        g_dbus_method_invocation_return_error (invocation,

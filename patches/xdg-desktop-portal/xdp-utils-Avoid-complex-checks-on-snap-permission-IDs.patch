@@ -1,0 +1,20 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Thu, 19 Feb 2026 04:36:29 +0100
+Subject: xdp-utils: Avoid complex checks on snap permission IDs
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/src/xdp-utils.c b/src/xdp-utils.c
+index 13328fe..e09d99c 100644
+--- a/src/xdp-utils.c
++++ b/src/xdp-utils.c
+@@ -450,6 +450,9 @@ xdp_is_valid_app_id (const char *string)
+ gboolean
+ xdp_is_valid_permissions_id (const char *string)
+ {
++  if (g_str_has_prefix (string, "snap."))
++    return TRUE;
++
+   return xdp_is_valid_app_id (string);
+ }
+ 

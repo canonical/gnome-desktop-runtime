@@ -280,6 +280,10 @@ build_module() {
                 "$STAGE/usr/lib/tmpfiles.d/accountsservice.conf"
             ;;
         gnome-settings-daemon)
+            apply_patch gnome-settings-daemon \
+                "$PATCHES/gnome-settings-daemon-media-keys-terminal.patch"
+            apply_patch gnome-settings-daemon \
+                "$PATCHES/gnome-settings-daemon-calculator-snap-desktop.patch"
             meson_build gnome-settings-daemon /usr/lib \
                 -Dsystemd=true -Dsystemd-units=true \
                 -Dgcr3=false -Dcolord=true -Dcups=true \
@@ -288,6 +292,8 @@ build_module() {
                 -Drfkill=true -Dalsa=true -Dgudev=true -Delogind=false
             ;;
         mutter)
+            apply_patch mutter \
+                "$PATCHES/mutter-window-snapd-application-id.patch"
             meson_build mutter "lib/$TRIPLET" \
                 -Dxwayland_initfd=enabled -Dprofiler=false \
                 -Ddocs=false -Dtests=disabled \
@@ -347,6 +353,14 @@ build_module() {
                 -Dfunctional_tests=false -Dsandbox_tests=false
             ;;
         xdg-desktop-portal)
+            while IFS= read -r portal_patch; do
+                [ -n "$portal_patch" ] || continue
+                case "$portal_patch" in
+                    \#*) continue ;;
+                esac
+                apply_patch xdg-desktop-portal \
+                    "$PATCHES/xdg-desktop-portal/$portal_patch"
+            done < "$PATCHES/xdg-desktop-portal/series"
             apply_patch xdg-desktop-portal \
                 "$PATCHES/xdg-desktop-portal-defer-backend-activation.patch"
             meson_build xdg-desktop-portal "lib/$TRIPLET" \

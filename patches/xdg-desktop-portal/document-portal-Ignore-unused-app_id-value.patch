@@ -1,0 +1,21 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Wed, 13 Aug 2025 15:04:10 +0200
+Subject: document-portal: Ignore unused app_id value
+
+We get the permission ID anyways from the bus
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/document-portal/document-portal.c b/document-portal/document-portal.c
+index 3e726b1..e877136 100644
+--- a/document-portal/document-portal.c
++++ b/document-portal/document-portal.c
+@@ -1492,7 +1492,7 @@ portal_list (GDBusMethodInvocation *invocation,
+              GVariant *parameters,
+              XdpAppInfo *app_info)
+ {
+-  const char *app_id = xdp_app_info_get_id (app_info);
++  const char *app_id;
+   g_auto(GStrv) ids = NULL;
+   GVariantBuilder builder;
+   int i;

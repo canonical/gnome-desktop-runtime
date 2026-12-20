@@ -1,0 +1,18 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Fri, 8 Aug 2025 19:34:07 +0200
+Subject: xdp-app-info-snap: Remove empty new line
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/src/xdp-app-info-snap.c b/src/xdp-app-info-snap.c
+index b48264b..e6d0932 100644
+--- a/src/xdp-app-info-snap.c
++++ b/src/xdp-app-info-snap.c
+@@ -301,7 +301,6 @@ xdp_app_info_snap_new (const char  *sender,
+                        GError     **error)
+ {
+   g_autoptr (XdpAppInfoSnap) app_info_snap = NULL;
+-
+   g_autoptr(GError) local_error = NULL;
+   g_autofree char *pid_str = NULL;
+   g_autofree char *output = NULL;

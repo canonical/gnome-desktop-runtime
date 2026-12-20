@@ -1,0 +1,25 @@
+From: =?utf-8?b?Ik1hcmNvIFRyZXZpc2FuIChUcmV2acOxbyki?= <mail@3v1n0.net>
+Date: Wed, 13 Aug 2025 15:32:31 +0200
+Subject: document-store: Get permissions ID to compute the permissions
+
+Origin: https://github.com/flatpak/xdg-desktop-portal/pull/1764
+---
+diff --git a/document-portal/document-store.c b/document-portal/document-store.c
+index d98d373..f3bdd32 100644
+--- a/document-portal/document-store.c
++++ b/document-portal/document-store.c
+@@ -72,12 +72,12 @@ DocumentPermissionFlags
+ document_entry_get_permissions (PermissionDbEntry *entry,
+                                 XdpAppInfo        *app_info)
+ {
+-  const char *app_id = xdp_app_info_get_id (app_info);
++  const char *permissions_id = xdp_app_info_get_permissions_id (app_info);
+ 
+   if (xdp_app_info_is_host (app_info))
+     return DOCUMENT_PERMISSION_FLAGS_ALL;
+ 
+-  return document_entry_get_permissions_by_app_id (entry, app_id);
++  return document_entry_get_permissions_by_app_id (entry, permissions_id);
+ }
+ 
+ gboolean

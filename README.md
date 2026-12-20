@@ -77,9 +77,12 @@ desktop integration working: `ubuntu-sessions.patch` and
 `ignore_gsettings_region.patch` for gnome-session, the Ubuntu lock-on-
 suspend and brown accent schema patches, the gnome-shell session-mode
 patch (Yaru/GDM theme and icons resources, debugFlags, GDM alternatives),
-the gjs low-memory GC thread patch rebased to 1.90.2, and the
-xdg-desktop-portal defer-backend-activation patch adapted to 1.22.1
-without Ubuntu's permissions-ID API. The Ubuntu gsettings overrides for
+the gjs low-memory GC thread patch rebased to 1.90.2, the
+xdg-desktop-portal permissions-ID patch series from Ubuntu (PR #1764)
+plus the defer-backend-activation patch adapted to 1.22.1, mutter's snapd
+application-ID lookup patch with the non-desktop snap fallback, and the
+gnome-settings-daemon media-keys terminal shortcut and snap calculator
+desktop-name patches. The Ubuntu gsettings overrides for
 gsettings-desktop-schemas and gnome-shell are installed as well (mutter
 51 removed the old experimental-features override).
 
@@ -87,11 +90,11 @@ Limitations: most other Ubuntu patches are not carried, so Ubuntu-only
 behaviour is lost unless it is in the upstream release or the few patches
 above. In particular gnome-shell's authd/Yaru patches and gnome-control-
 center's telemetry/insights/whoopsie panels/options do not exist upstream,
-gnome-settings-daemon's Ubuntu media-keys/locale patches and glib's
-desktop-file fallbacks are not ported, and gdm carries only the
-auth-config-debian hook (plus Ubuntu path configuration) rather than the
-full Ubuntu gdm patch series. libaccountsservice0 and libgexiv2-2 from
-Resolute are kept alongside the new libraries so Resolute malcontent and
-nautilus plugins keep loading.
+gnome-settings-daemon's Ubuntu locale patches and glib's desktop-file
+fallbacks are not ported, and gdm carries only the auth-config-debian hook
+(plus Ubuntu path configuration) rather than the full Ubuntu gdm patch
+series. libaccountsservice0 and libgexiv2-2 from Resolute are kept
+alongside the new libraries so Resolute malcontent and nautilus plugins
+keep loading.
 
 Build locally with `./go-build`.
