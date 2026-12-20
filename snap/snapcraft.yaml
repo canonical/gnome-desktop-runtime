@@ -244,6 +244,39 @@ parts:
       rm -f "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libnvme-mi.so.1"*
       rm -f "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libvolume_key.so.1"*
 
+      # colord is a system-bus daemon provided by its own provider snap
+      # (Stage 3B); its deb only gets staged here transitively
+      # (gnome-settings-daemon/gnome-control-center link libcolord, and
+      # the colord package itself is pulled in). Keep only the
+      # client-side payload session processes use: libcolord*,
+      # colord-session, the ColorHelper interface XML and colord-data
+      # profiles/ti1 data.
+      rm -f "$CRAFT_PRIME/usr/libexec/colord" \
+        "$CRAFT_PRIME/usr/libexec/colord-sane"
+      rm -rf "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/colord-plugins" \
+        "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/colord-sensors"
+      rm -f "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libcolorhug.so.2"* \
+        "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libgusb.so.2"* \
+        "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libsane.so.1"*
+      rm -rf "$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/sane"
+      rm -f "$CRAFT_PRIME/usr/lib/systemd/system/colord.service" \
+        "$CRAFT_PRIME/usr/lib/sysusers.d/colord-sysusers.conf" \
+        "$CRAFT_PRIME/usr/lib/tmpfiles.d/colord.conf" \
+        "$CRAFT_PRIME/usr/lib/udev/rules.d/69-cd-sensors.rules" \
+        "$CRAFT_PRIME/usr/lib/udev/rules.d/95-cd-devices.rules" \
+        "$CRAFT_PRIME/usr/lib/udev/rules.d/60-libsane1.rules" \
+        "$CRAFT_PRIME/usr/lib/udev/rules.d/99-libsane1.rules" \
+        "$CRAFT_PRIME/usr/share/dbus-1/system-services/org.freedesktop.ColorManager.service" \
+        "$CRAFT_PRIME/usr/share/dbus-1/system.d/org.freedesktop.ColorManager.conf" \
+        "$CRAFT_PRIME/usr/share/polkit-1/actions/org.freedesktop.color.policy" \
+        "$CRAFT_PRIME/usr/share/bash-completion/completions/colormgr"
+      rm -f "$CRAFT_PRIME/usr/bin/colormgr" \
+        "$CRAFT_PRIME/usr/bin/cd-create-profile" \
+        "$CRAFT_PRIME/usr/bin/cd-fix-profile" \
+        "$CRAFT_PRIME/usr/bin/cd-iccdump" \
+        "$CRAFT_PRIME/usr/bin/cd-it8"
+      rm -f "$CRAFT_PRIME/usr/share/dbus-1/interfaces/org.freedesktop.ColorManager"*.xml
+
       install -d "$CRAFT_PRIME/usr/bin"
       ln -sfn ../lib/cargo/bin/coreutils/dircolors \
         "$CRAFT_PRIME/usr/bin/dircolors"
