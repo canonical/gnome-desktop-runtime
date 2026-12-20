@@ -19,7 +19,6 @@ alsa-utils
 libgsound0
 gsound-tools
 gir1.2-gsound-1.0
-gir1.2-gly-2
 gir1.2-gudev-1.0
 libcanberra-pulse
 libcanberra-gtk3-0
@@ -49,7 +48,6 @@ xdg-desktop-portal-gnome
 xdg-desktop-portal-gtk
 xdg-user-dirs-gtk
 alsa-ucm-conf
-libgdk-pixbuf2.0-bin
 libzip5
 libosinfo-1.0-0
 libmediainfo0v5

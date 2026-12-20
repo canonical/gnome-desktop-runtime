@@ -68,6 +68,7 @@ parts:
       - build-essential
       - bzip2
       - ca-certificates
+      - cargo
       - cmake
       - curl
       - dconf-cli
@@ -318,6 +319,7 @@ parts:
       - python3-markdown
       - python3-packaging
       - python3-setuptools
+      - rustc
       - sassc
       - sed
       - shared-mime-info
@@ -585,20 +587,25 @@ parts:
 
       pixbuf_dir="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gdk-pixbuf-2.0"
       pixbuf_loaders="$pixbuf_dir/2.10.0/loaders"
-      pixbuf_query="$pixbuf_dir/gdk-pixbuf-query-loaders"
       pixbuf_cache="$pixbuf_dir/2.10.0/loaders.cache"
+      pixbuf_query="$CRAFT_PRIME/usr/bin/gdk-pixbuf-query-loaders"
+      [ -x "$pixbuf_query" ] ||
+        pixbuf_query="$pixbuf_dir/gdk-pixbuf-query-loaders"
       test -x "$pixbuf_query"
-      test -d "$pixbuf_loaders"
       pixbuf_modules=()
-      for module in "$pixbuf_loaders"/*.so; do
-        [ -f "$module" ] || continue
-        pixbuf_modules+=("$module")
-      done
-      if [ "${#pixbuf_modules[@]}" -eq 0 ]; then
-        echo "No GDK Pixbuf loader modules found in $pixbuf_loaders" >&2
-        exit 1
+      if [ -d "$pixbuf_loaders" ]; then
+        for module in "$pixbuf_loaders"/*.so; do
+          [ -f "$module" ] || continue
+          pixbuf_modules+=("$module")
+        done
       fi
+      # gdk-pixbuf 2.44.8 has the glycin loader built into libgdk_pixbuf,
+      # so there are normally no external loader modules.  Upstream's
+      # post-install still creates an (empty) loaders directory and a
+      # header-only loaders.cache; do the same when no modules exist.
+      mkdir -p "$pixbuf_loaders"
       LD_LIBRARY_PATH="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/usr/lib:$CRAFT_PRIME/lib" \
+        GDK_PIXBUF_MODULEDIR="$pixbuf_loaders" \
         "$pixbuf_query" "${pixbuf_modules[@]}" |
         sed "s|$CRAFT_PRIME|/snap/gnome-desktop-runtime/current|g" \
           > "$pixbuf_cache"

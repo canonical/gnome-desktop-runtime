@@ -3,6 +3,8 @@ wayland-protocols
 glib2.0
 gsettings-desktop-schemas
 pango1.0
+glycin
+gdk-pixbuf
 gtk4
 libadwaita-1
 dconf

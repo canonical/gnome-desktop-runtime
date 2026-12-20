@@ -232,6 +232,39 @@ build_module() {
                 -Dbuild-testsuite=false -Dbuild-examples=false \
                 -Dintrospection=enabled -Dxft=disabled
             ;;
+        glycin)
+            # Build the complete glycin 2.2.6 set in one pass: the C
+            # libraries, the gtk4 bindings, the image loaders and the
+            # thumbnailer.  The lockfile splits these across the glycin,
+            # libglycin and libglycin-gtk4 elements; the runtime snap needs
+            # all of them and they share one source tree.  libglycin-gtk4
+            # links the build-package gtk4 (4.22) and is ABI-compatible
+            # with the gtk 4.24.2 built later in this script.
+            # Resolute ships libjxl 0.11.1; the jpegxl crates pinned by
+            # upstream require 0.11.2 but their 0.13.0/0.12.0 releases
+            # target 0.11.1 with identical source.
+            apply_patch glycin "$PATCHES/glycin-libjxl-0.11.1.patch"
+            meson_build glycin "lib/$TRIPLET" \
+                -Dlibglycin=true -Dlibglycin-gtk4=true \
+                -Dglycin-loaders=true -Dglycin-thumbnailer=true \
+                -Dtests=false -Dintrospection=true -Dvapi=false \
+                -Dcapi_docs=false -Dpython_tests=false -Dlto=false
+            ;;
+        gdk-pixbuf)
+            # gdk-pixbuf 2.44.8 with the glycin loader built into
+            # libgdk_pixbuf.  No external loader modules are built or
+            # installed; the glycin loader uses the libglycin and loaders
+            # installed just before this module.
+            meson_build gdk-pixbuf "lib/$TRIPLET" \
+                -Dbuiltin_loaders=glycin -Dglycin=enabled \
+                -Dthumbnailer=disabled \
+                -Dpng=disabled -Dtiff=disabled \
+                -Djpeg=disabled -Dgif=disabled -Dandroid=disabled \
+                -Dothers=disabled -Dlegacy_xpm=disabled \
+                -Dtests=false -Dinstalled_tests=false \
+                -Ddocumentation=false -Dman=false \
+                -Dintrospection=enabled
+            ;;
         gtk)
             meson_build gtk "lib/$TRIPLET" \
                 -Ddocumentation=false -Dman-pages=false \
@@ -597,6 +630,8 @@ MODULES=(
     glib
     gsettings-desktop-schemas
     pango
+    glycin
+    gdk-pixbuf
     gtk
     libadwaita
     dconf
@@ -658,6 +693,7 @@ if [ "${UPSTREAM_SKIP_DEBS:-0}" != 1 ]; then
         --rebuilt-sources-file "$FILES/rebuilt-source-packages.txt" \
         --explicit-base-roots "fonts-ubuntu,xkb-data,rust-coreutils" \
         --keep-binary-packages "libaccountsservice0,libgexiv2-2" \
+        --exclude-binary-packages "heif-gdk-pixbuf,libjxl-gdk-pixbuf,webp-pixbuf-loader,librsvg2-common,heif-thumbnailer" \
         --stage "$STAGE" \
         --work-dir "$BUILD/resolute-debs"
 fi

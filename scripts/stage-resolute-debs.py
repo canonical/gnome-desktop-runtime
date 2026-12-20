@@ -90,6 +90,7 @@ def main():
     ap.add_argument("--work-dir", required=True)
     ap.add_argument("--explicit-base-roots", default="")
     ap.add_argument("--keep-binary-packages", default="")
+    ap.add_argument("--exclude-binary-packages", default="")
     args = ap.parse_args()
 
     base = set(open(args.base_packages_file).read().split())
@@ -99,6 +100,7 @@ def main():
     }
     explicit_base = set(filter(None, args.explicit_base_roots.split(",")))
     keep_binary = set(filter(None, args.keep_binary_packages.split(",")))
+    exclude_binary = set(filter(None, args.exclude_binary_packages.split(",")))
 
     os.makedirs(args.work_dir, exist_ok=True)
     empty_status = os.path.join(args.work_dir, "empty-status")
@@ -129,8 +131,11 @@ def main():
     src_map = apt_source_names(filtered)
     support = sorted(
         pkg for pkg in filtered
-        if src_map.get(pkg, pkg) not in rebuilt_sources
-        or pkg in keep_binary
+        if pkg not in exclude_binary
+        and (
+            src_map.get(pkg, pkg) not in rebuilt_sources
+            or pkg in keep_binary
+        )
     )
     print(
         f"Closure {len(closure)} packages; {len(support)} Resolute support "
