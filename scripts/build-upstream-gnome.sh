@@ -163,6 +163,25 @@ meson_build() {
     rewrite_pc
 }
 
+cmake_build() {
+    local module=$1
+    local libdir=$2
+    shift 2
+    local src="$SRCROOT/$module"
+    local bdir="$BROOT/$module"
+    rm -rf "$bdir"
+    refresh_toolbin
+    cmake -S "$src" -B "$bdir" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DLIB_INSTALL_DIR="/usr/$libdir" \
+        -DSYSCONF_INSTALL_DIR=/etc \
+        "$@"
+    cmake --build "$bdir" -j "$(nproc)"
+    DESTDIR="$STAGE" cmake --install "$bdir"
+    rewrite_pc
+}
+
 build_module() {
     local module=$1
     if [ "${UPSTREAM_RESUME:-0}" = 1 ] && [ -f "$STAMPS/$module" ]; then
@@ -278,6 +297,95 @@ build_module() {
                 "$STAGE/usr/share/polkit-1/actions/org.freedesktop.accounts.policy" \
                 "$STAGE/usr/lib/sysusers.d/accountsservice.conf" \
                 "$STAGE/usr/lib/tmpfiles.d/accountsservice.conf"
+            ;;
+        gweather-locations)
+            meson_build gweather-locations "lib/$TRIPLET"
+            ;;
+        libnotify)
+            meson_build libnotify "lib/$TRIPLET" \
+                -Dtests=false -Dman=false -Dgtk_doc=false \
+                -Ddocbook_docs=disabled -Dintrospection=enabled
+            ;;
+        libsecret)
+            meson_build libsecret "lib/$TRIPLET" \
+                -Dmanpage=false -Dgtk_doc=false -Dintrospection=true \
+                -Dvapi=false -Dtest_setup=disabled
+            ;;
+        libsoup)
+            meson_build libsoup "lib/$TRIPLET" \
+                -Dautobahn=disabled -Dntlm=disabled \
+                -Dtests=false -Dinstalled_tests=false \
+                -Ddocs=disabled -Dintrospection=enabled -Dvapi=disabled \
+                -Dsysprof=enabled -Dtls_check=false
+            ;;
+        libgweather)
+            meson_build libgweather "lib/$TRIPLET" \
+                -Dgtk_doc=false -Dtests=false -Dintrospection=true \
+                -Denable_vala=false
+            ;;
+        gcr)
+            # gcr4 4.4.1 from the manifest's sdk/gcr element.  Keep the
+            # GTK4 viewer and ssh-agent helper the session uses; skip docs
+            # and Vala bindings.
+            meson_build gcr "lib/$TRIPLET" \
+                -Dgtk_doc=false -Dintrospection=true -Dvapi=false \
+                -Dgtk4=true -Dssh_agent=true -Dsystemd=enabled
+            ;;
+        gnome-keyring)
+            # Match the provd-snap build: the runtime session needs the
+            # daemon, its stores, schemas and activation files, not PAM,
+            # systemd socket activation, SELinux, man pages or ssh-agent.
+            meson_build gnome-keyring "lib/$TRIPLET" \
+                -Dpam=false -Dsystemd=disabled -Dselinux=disabled \
+                -Dmanpage=false -Dssh-agent=false -Dlibcap-ng=disabled
+            ;;
+        gnome-autoar)
+            meson_build gnome-autoar "lib/$TRIPLET" \
+                -Dintrospection=enabled -Dvapi=false \
+                -Dtests=false -Ddocs=false
+            ;;
+        gnome-bluetooth)
+            meson_build gnome-bluetooth "lib/$TRIPLET" \
+                -Dgtk_doc=false -Dintrospection=true -Dsendto=false
+            ;;
+        gnome-online-accounts)
+            meson_build gnome-online-accounts "lib/$TRIPLET" \
+                -Ddocumentation=false -Dman=false \
+                -Dintrospection=true -Dvapi=false
+            ;;
+        msgraph)
+            meson_build msgraph "lib/$TRIPLET" \
+                -Dtests=false -Dgtk_doc=false -Dintrospection=true
+            ;;
+        evolution-data-server)
+            # EDS is CMake-built and 3.62 bumps libcamel and
+            # libedataserver SONAMEs.  Keep the introspection typelibs and
+            # GSettings schemas, skip docs, tests, examples and the
+            # WebKitGTK OAuth2 UI (the snap ships no WebKitGTK and GOA
+            # handles OAuth2).  Do not install systemd user units: the
+            # content snap did not ship them before and the host user
+            # manager cannot exec the unit paths.
+            cmake_build evolution-data-server "lib/$TRIPLET" \
+                -DENABLE_GTK=ON -DENABLE_GTK4=ON \
+                -DENABLE_OAUTH2_WEBKITGTK=OFF \
+                -DENABLE_OAUTH2_WEBKITGTK4=OFF \
+                -DENABLE_INTROSPECTION=ON \
+                -DENABLE_VALA_BINDINGS=OFF \
+                -DENABLE_GOA=ON -DENABLE_WEATHER=ON \
+                -DWITH_GWEATHER4=ON -DWITH_LIBDB=OFF \
+                -DENABLE_SMIME=ON -DENABLE_CANBERRA=ON \
+                -DENABLE_TESTS=OFF -DENABLE_INSTALLED_TESTS=OFF \
+                -DENABLE_GTK_DOC=OFF -DENABLE_GI_DOCGEN=OFF \
+                -DWITH_PRIVATE_DOCS=OFF -DENABLE_EXAMPLES=OFF \
+                -DENABLE_MAINTAINER_MODE=OFF \
+                -DWITH_SYSTEMDUSERUNITDIR=no
+            # EDS 3.62 links the public libraries against libedbus-private.so
+            # from its private libdir.  Expose it in the main libdir too so
+            # consumers link and the confined session namespace (which only
+            # puts the main libdir on LD_LIBRARY_PATH) can load it.
+            test -e "$STAGE/usr/lib/$TRIPLET/evolution-data-server/libedbus-private.so"
+            ln -sfn evolution-data-server/libedbus-private.so \
+                "$STAGE/usr/lib/$TRIPLET/libedbus-private.so"
             ;;
         gnome-settings-daemon)
             apply_patch gnome-settings-daemon \
@@ -479,6 +587,18 @@ MODULES=(
     gexiv2
     tecla
     accountsservice
+    gweather-locations
+    libnotify
+    libsecret
+    libsoup
+    libgweather
+    gcr
+    gnome-keyring
+    gnome-autoar
+    gnome-bluetooth
+    gnome-online-accounts
+    msgraph
+    evolution-data-server
     gnome-settings-daemon
     mutter
     gnome-shell

@@ -22,6 +22,7 @@ gir1.2-gsound-1.0
 gir1.2-gly-2
 gir1.2-gudev-1.0
 libcanberra-pulse
+libcanberra-gtk3-0
 libsnapd-glib-2-1
 ibus
 pipewire-bin

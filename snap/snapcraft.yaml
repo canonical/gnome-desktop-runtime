@@ -68,6 +68,7 @@ parts:
       - build-essential
       - bzip2
       - ca-certificates
+      - cmake
       - curl
       - dconf-cli
       - dconf-gsettings-backend
@@ -84,9 +85,11 @@ parts:
       - gir1.2-gobject-2.0-dev
       - git
       - glslc
-      - jq
+      - gnupg
       - gobject-introspection
+      - gperf
       - grep
+      - jq
       - gsettings-desktop-schemas
       - gzip
       - libaccountsservice-dev
@@ -102,9 +105,11 @@ parts:
       - libavif-dev
       - libblockdev-dev
       - libbluray-dev
+      - libbrotli-dev
       - libcairo-gobject2
       - libcairo2-dev
       - libcanberra-dev
+      - libcanberra-gtk3-dev
       - libcap-dev
       - libcap-ng-dev
       - libcdio-dev
@@ -183,6 +188,7 @@ parts:
       - libharfbuzz-dev
       - libheif-dev
       - libibus-1.0-dev
+      - libical-dev
       - libicu-dev
       - libimobiledevice-dev
       - libinput-dev
@@ -191,7 +197,9 @@ parts:
       - libjson-glib-dev
       - libjxl-dev
       - libkeyutils-dev
+      - libkrb5-dev
       - liblcms2-dev
+      - libldap2-dev
       - libmalcontent-0-dev
       - libmbim-glib-dev
       - libmediainfo-dev
@@ -201,14 +209,17 @@ parts:
       - libmsgraph-dev
       - libmtp-dev
       - libnfs-dev
+      - libnghttp2-dev
       - libnm-dev
       - libnma-dev
       - libnma-gtk4-dev
       - libnotify-dev
+      - libnspr4-dev
       - libnss3-dev
       - liboeffis-dev
       - libopenjp2-7-dev
       - libosinfo-1.0-dev
+      - libp11-kit-dev
       - libpam-wrapper
       - libpam0g-dev
       - libpango1.0-dev
@@ -220,6 +231,7 @@ parts:
       - libpolkit-agent-1-dev
       - libpolkit-gobject-1-dev
       - libpoppler-glib-dev
+      - libpsl-dev
       - libpulse-dev
       - libpwquality-dev
       - libqmi-glib-dev
@@ -231,6 +243,7 @@ parts:
       - libsmbclient-dev
       - libsndfile1-dev
       - libsoup-3.0-dev
+      - libsqlite3-dev
       - libstartup-notification0-dev
       - libstemmer-dev
       - libsysprof-capture-4-dev
@@ -287,6 +300,7 @@ parts:
       - libzip-dev
       - meson
       - ninja-build
+      - openssh-client
       - patch
       - perl
       - pkg-config
@@ -305,6 +319,7 @@ parts:
       - systemd-dev
       - tar
       - unzip
+      - uuid-dev
       - valac
       - which
       - x11-xserver-utils

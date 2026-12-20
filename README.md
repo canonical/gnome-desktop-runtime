@@ -64,13 +64,15 @@ wayland-protocols, glib, gsettings-desktop-schemas, pango, gtk4,
 libadwaita, dconf, gjs, gnome-desktop, gexiv2, tecla, accountsservice,
 gnome-settings-daemon, mutter, gnome-shell, gnome-session,
 gnome-control-center, gvfs, tinysparql, localsearch, the xdg-desktop-portal
-stack and gdm. `scripts/build-upstream-gnome.sh` drives the build;
-`upstream/` (copied into the staged project by `build-snap.sh`) holds the
-lockfile and is not committed. `gnome-shell-ubuntu-extensions` 51 comes
-from Ubuntu Tenacious source. Remaining non-GNOME support packages are
-extracted from Resolute through a filtered deb closure
-(`scripts/stage-resolute-debs.py`); old GNOME 50 debs are excluded and
-source-built files win.
+stack and gdm, plus gnome-keyring, gcr4, libsecret, evolution-data-server,
+gnome-online-accounts, msgraph, libgweather and gweather-locations,
+gnome-bluetooth, gnome-autoar, libsoup and libnotify. `scripts/build-upstream-gnome.sh`
+drives the build; `upstream/` (copied into the staged project by
+`build-snap.sh`) holds the lockfile and is not committed.
+`gnome-shell-ubuntu-extensions` 51 comes from Ubuntu Tenacious source.
+Remaining non-GNOME support packages are extracted from Resolute through
+a filtered deb closure (`scripts/stage-resolute-debs.py`); old GNOME 50
+debs are excluded and source-built files win.
 
 The build carries the patches needed to keep the Ubuntu session and
 desktop integration working: `ubuntu-sessions.patch` and

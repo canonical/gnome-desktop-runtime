@@ -11,6 +11,17 @@ gnome-desktop
 gexiv2
 tecla
 accountsservice
+gnome-keyring
+gcr4
+libsecret
+evolution-data-server
+gnome-online-accounts
+msgraph
+libgweather4
+gnome-bluetooth
+gnome-autoar
+libsoup3
+libnotify
 gnome-settings-daemon
 mutter
 gnome-shell
