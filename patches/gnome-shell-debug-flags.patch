@@ -1,0 +1,301 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -42,16 +42,34 @@
+ static int caught_signal = 0;
+ static gboolean force_animations = FALSE;
+ static char *script_path = NULL;
++static gboolean _tracked_signals[NSIG] = { 0 };
+ 
+ #define DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER 1
+ #define DBUS_REQUEST_NAME_REPLY_ALREADY_OWNER 4
+ 
+ enum {
+-  SHELL_DEBUG_BACKTRACE_WARNINGS = 1,
+-  SHELL_DEBUG_BACKTRACE_SEGFAULTS = 2,
++  SHELL_DEBUG_BACKTRACE_WARNINGS  = (1 << 0),
++  SHELL_DEBUG_BACKTRACE_SEGFAULTS = (1 << 1),
++  SHELL_DEBUG_BACKTRACE_ABORTS    = (1 << 2),
++  SHELL_DEBUG_BACKTRACE_FPE       = (1 << 3),
+ };
+-static int _shell_debug;
+-static gboolean _tracked_signals[NSIG] = { 0 };
++static const GDebugKey SHELL_DEBUG_KEYS[] = {
++  { "backtrace-warnings",    SHELL_DEBUG_BACKTRACE_WARNINGS },
++  { "backtrace-segfaults",   SHELL_DEBUG_BACKTRACE_SEGFAULTS },
++  { "backtrace-aborts",      SHELL_DEBUG_BACKTRACE_ABORTS },
++  { "backtrace-math-errors", SHELL_DEBUG_BACKTRACE_FPE },
++  { "backtrace-crashes-all", SHELL_DEBUG_BACKTRACE_SEGFAULTS |
++                             SHELL_DEBUG_BACKTRACE_ABORTS |
++                             SHELL_DEBUG_BACKTRACE_FPE },
++  { "backtrace-all",         SHELL_DEBUG_BACKTRACE_WARNINGS |
++                             SHELL_DEBUG_BACKTRACE_SEGFAULTS |
++                             SHELL_DEBUG_BACKTRACE_ABORTS |
++                             SHELL_DEBUG_BACKTRACE_FPE },
++};
++static int _default_debug_flags = SHELL_DEBUG_BACKTRACE_ABORTS |
++                                  SHELL_DEBUG_BACKTRACE_FPE;
++static int _shell_debug = 0;
++
+ static GThread *main_thread;
+ 
+ static void
+@@ -359,15 +377,25 @@
+ }
+ 
+ static void
+-shell_init_debug (const char *debug_env)
++shell_update_debug (const char *debug_string)
+ {
+-  static const GDebugKey keys[] = {
+-    { "backtrace-warnings", SHELL_DEBUG_BACKTRACE_WARNINGS },
+-    { "backtrace-segfaults", SHELL_DEBUG_BACKTRACE_SEGFAULTS },
+-  };
++  _shell_debug = g_parse_debug_string (debug_string, SHELL_DEBUG_KEYS,
++                                       G_N_ELEMENTS (SHELL_DEBUG_KEYS));
++}
+ 
+-  _shell_debug = g_parse_debug_string (debug_env, keys,
+-                                       G_N_ELEMENTS (keys));
++static char *
++debug_flags_to_string (void)
++{
++  gsize i, j;
++  const char *enabled_flags[G_N_ELEMENTS (SHELL_DEBUG_KEYS) + 1] = { 0 };
++
++  for (i = 0, j = 0; i < G_N_ELEMENTS (SHELL_DEBUG_KEYS); ++i)
++    {
++      if ((_shell_debug & SHELL_DEBUG_KEYS[i].value))
++        enabled_flags[j++] = SHELL_DEBUG_KEYS[i].key;
++    }
++
++  return g_strjoinv (":", (char**) enabled_flags);
+ }
+ 
+ static GLogWriterOutput
+@@ -467,6 +495,55 @@
+   _tracked_signals[signo] = TRUE;
+ }
+ 
++static void
++reset_signal_handler_to_default (int signo)
++{
++  signal (signo, SIG_DFL);
++  _tracked_signals[signo] = FALSE;
++}
++
++static void
++setup_debug_signal_listners (void)
++{
++  if ((_shell_debug & SHELL_DEBUG_BACKTRACE_ABORTS))
++    {
++      dump_gjs_stack_on_signal (SIGABRT);
++      dump_gjs_stack_on_signal (SIGIOT);
++      dump_gjs_stack_on_signal (SIGTRAP);
++    }
++  else
++    {
++      reset_signal_handler_to_default (SIGABRT);
++      reset_signal_handler_to_default (SIGIOT);
++      reset_signal_handler_to_default (SIGTRAP);
++    }
++
++  if ((_shell_debug & SHELL_DEBUG_BACKTRACE_FPE))
++    dump_gjs_stack_on_signal (SIGFPE);
++  else
++    reset_signal_handler_to_default (SIGFPE);
++
++  if ((_shell_debug & SHELL_DEBUG_BACKTRACE_SEGFAULTS))
++    {
++      dump_gjs_stack_on_signal (SIGBUS);
++      dump_gjs_stack_on_signal (SIGSEGV);
++    }
++  else
++    {
++      reset_signal_handler_to_default (SIGBUS);
++      reset_signal_handler_to_default (SIGSEGV);
++    }
++}
++
++static void
++global_notify_debug_flags (GObject    *gobject,
++                           GParamSpec *pspec,
++                           gpointer    data)
++{
++  shell_update_debug (shell_global_get_debug_flags (shell_global_get ()));
++  setup_debug_signal_listners ();
++}
++
+ static gboolean
+ list_modes (const char  *option_name,
+             const char  *value,
+@@ -598,7 +675,9 @@
+   g_autoptr (MetaContext) context = NULL;
+   g_autoptr (GFile) automation_script = NULL;
+   g_autofree char *cwd = NULL;
++  g_autofree char *debug_flags_string = NULL;
+   GError *error = NULL;
++  const char *shell_debug;
+   int ecode = EXIT_SUCCESS;
+ 
+   bindtextdomain (GETTEXT_PACKAGE, LOCALEDIR);
+@@ -636,17 +715,6 @@
+   if (session_mode == NULL)
+     session_mode = is_gdm_mode ? (char *)"gdm" : (char *)"user";
+ 
+-  dump_gjs_stack_on_signal (SIGABRT);
+-  dump_gjs_stack_on_signal (SIGFPE);
+-  dump_gjs_stack_on_signal (SIGIOT);
+-  dump_gjs_stack_on_signal (SIGTRAP);
+-
+-  if ((_shell_debug & SHELL_DEBUG_BACKTRACE_SEGFAULTS))
+-    {
+-      dump_gjs_stack_on_signal (SIGBUS);
+-      dump_gjs_stack_on_signal (SIGSEGV);
+-    }
+-
+   if (script_path)
+     automation_script = g_file_new_for_commandline_arg_and_cwd (script_path, cwd);
+ 
+@@ -655,10 +723,16 @@
+    * resolve internal modules.
+    */
+   _shell_global_init ("session-mode", session_mode,
++                      "debug-flags", debug_flags_string,
+                       "force-animations", force_animations,
+                       "automation-script", automation_script,
+                       NULL);
+ 
++  g_signal_connect (shell_global_get (), "notify::debug-flags",
++                    G_CALLBACK (global_notify_debug_flags), NULL);
++
++  setup_debug_signal_listners ();
++
+   /* Setup Meta _after_ the Shell global to avoid GjsContext
+    * iterating on the main loop once Meta starts adding events
+    */
+@@ -668,7 +742,14 @@
+       return EXIT_FAILURE;
+     }
+ 
+-  shell_init_debug (g_getenv ("SHELL_DEBUG"));
++  shell_debug = g_getenv ("SHELL_DEBUG");
++
++  if (shell_debug)
++    shell_update_debug (shell_debug);
++  else
++    _shell_debug = _default_debug_flags;
++
++  debug_flags_string = debug_flags_to_string ();
+ 
+   shell_dbus_init ();
+   shell_a11y_init ();
+--- a/src/shell-global.c
++++ b/src/shell-global.c
+@@ -61,6 +61,7 @@
+   MetaWorkspaceManager *workspace_manager;
+ 
+   char *session_mode;
++  char *debug_flags;
+ 
+   GjsContext *js_context;
+   MetaPlugin *plugin;
+@@ -122,6 +123,7 @@
+   PROP_SWITCHEROO_CONTROL,
+   PROP_FORCE_ANIMATIONS,
+   PROP_AUTOMATION_SCRIPT,
++  PROP_DEBUG_FLAGS,
+ 
+   N_PROPS
+ };
+@@ -236,6 +238,9 @@
+     case PROP_AUTOMATION_SCRIPT:
+       g_set_object (&global->automation_script, g_value_get_object (value));
+       break;
++    case PROP_DEBUG_FLAGS:
++      shell_global_set_debug_flags (global, g_value_get_string (value));
++      break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+       break;
+@@ -316,6 +321,9 @@
+     case PROP_AUTOMATION_SCRIPT:
+       g_value_set_object (value, global->automation_script);
+       break;
++    case PROP_DEBUG_FLAGS:
++      g_value_set_string (value, global->debug_flags);
++      break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+       break;
+@@ -625,6 +633,13 @@
+                          G_TYPE_FILE,
+                          G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
+ 
++  props[PROP_DEBUG_FLAGS] =
++    g_param_spec_string ("debug-flags",
++                         "Debug Flags",
++                         "The debugging flags",
++                         NULL,
++                         G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
++
+   g_object_class_install_properties (gobject_class, N_PROPS, props);
+ }
+ 
+@@ -1758,3 +1773,46 @@
+       g_object_notify_by_pspec (G_OBJECT (global), props[PROP_FRAME_FINISH_TIMESTAMP]);
+     }
+ }
++
++/**
++ * shell_global_get_debug_flags:
++ * @global: a #ShellGlobal
++ *
++ * Returns: (transfer none): The current debug flags
++ */
++const gchar *
++shell_global_get_debug_flags (ShellGlobal *global)
++{
++  g_return_val_if_fail (SHELL_IS_GLOBAL (global), NULL);
++
++  return global->debug_flags;
++}
++
++/**
++ * shell_global_set_debug_flags:
++ * @global: a #ShellGlobal
++ * @debug_flags: (nullable): A comma-separated string of debugging flags
++ *
++ * Updates the debugging flags at runtime as the one set using the SHELL_DEBUG
++ * environment variables. Currently we support these keys:
++ *  - 'backtrace-warnings'
++ *  - 'backtrace-segfaults'
++ *  - 'backtrace-aborts'
++ *  - 'backtrace-math-errors'
++ *  - 'backtrace-crashes-all'
++ *  - 'backtrace-all'
++ *  - 'all'
++ */
++void
++shell_global_set_debug_flags (ShellGlobal  *global,
++                              const char   *debug_flags)
++{
++  g_return_if_fail (SHELL_IS_GLOBAL (global));
++
++  if (g_strcmp0 (global->debug_flags, debug_flags) != 0)
++    {
++      g_free (global->debug_flags);
++      global->debug_flags = g_strdup (debug_flags);
++      g_object_notify (G_OBJECT (global), "debug-flags");
++    }
++}
+--- a/src/shell-global.h
++++ b/src/shell-global.h
+@@ -120,4 +120,8 @@
+ void shell_global_set_frame_finish_timestamp (ShellGlobal *global,
+                                               gboolean     enable);
+ 
++const char * shell_global_get_debug_flags       (ShellGlobal  *global);
++void         shell_global_set_debug_flags       (ShellGlobal  *global,
++                                                 const char   *debug_flags);
++
+ G_END_DECLS

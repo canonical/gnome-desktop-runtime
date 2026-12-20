@@ -19,6 +19,8 @@ alsa-utils
 libgsound0
 gsound-tools
 gir1.2-gsound-1.0
+gir1.2-gly-2
+gir1.2-gudev-1.0
 libcanberra-pulse
 libsnapd-glib-2-1
 ibus

@@ -300,6 +300,7 @@ build_module() {
                 -Dsound_player=true -Dfonts=true -Dbash_completion=false
             ;;
         gnome-shell)
+            apply_patch gnome-shell "$PATCHES/gnome-shell-debug-flags.patch"
             apply_patch gnome-shell "$PATCHES/gnome-shell-session-modes.patch"
             (
                 cd "$SRCROOT/gnome-shell"
