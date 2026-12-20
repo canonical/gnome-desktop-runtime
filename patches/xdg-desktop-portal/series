@@ -18,3 +18,5 @@ xdp-app-info-Simplify-GAppInfo-creation.patch
 xdp-app-info-snap-Remove-empty-new-line.patch
 xdp-app-info-snap-Do-not-repeat-the-metadata-parsing-logi.patch
 snap-Use-per-sub-app-permissions-ID-for-better-granularit.patch
+document-portal-Validate-permissions-IDs-in-AddFull-and-AddNamedFull.patch
+xdp-app-info-snap-Support-O_PATH-fds.patch

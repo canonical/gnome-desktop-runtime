@@ -1,0 +1,105 @@
+Description: xdp-app-info-snap: Support O_PATH file descriptors
+Set XDP_APP_INFO_FLAG_SUPPORTS_OPATH for snap app info so O_PATH fds
+passed by snap clients (such as GTK4's FileTransfer serializer) are
+accepted by xdp_app_info_get_path_for_fd(). For snap app info, check
+file access with `snap routine file-access` using the snap instance
+from the permissions ID, matching the existing snap file-access checks
+and avoiding relying on the portal process's own AppArmor view.
+
+diff --git a/src/xdp-app-info-snap.c b/src/xdp-app-info-snap.c
+--- a/src/xdp-app-info-snap.c
++++ b/src/xdp-app-info-snap.c
+@@ -278,6 +278,7 @@
+                                         SNAP_METADATA_KEY_NETWORK,
+                                         NULL);
+ 
++  flags |= XDP_APP_INFO_FLAG_SUPPORTS_OPATH;
+   if (has_network)
+     flags |= XDP_APP_INFO_FLAG_HAS_NETWORK;
+ 
+diff --git a/src/xdp-app-info.c b/src/xdp-app-info.c
+--- a/src/xdp-app-info.c
++++ b/src/xdp-app-info.c
+@@ -763,8 +763,6 @@
+ 
+   if ((fd_flags & O_PATH) == O_PATH)
+     {
+-      int read_access_mode;
+-
+       /* Earlier versions of the portal supported only O_PATH fds, as
+        * these are safer to handle on the portal side. But we now
+        * prefer regular FDs because these ensure that the sandbox
+@@ -793,22 +791,60 @@
+           return NULL;
+         }
+ 
+-      read_access_mode = R_OK;
+-      if (S_ISDIR (st_buf->st_mode))
+-        read_access_mode |= X_OK;
+-
+-      /* Must be able to access the path via the sandbox supplied O_PATH fd,
+-         which applies the sandbox side mount options (like readonly). */
+-      if (access (proc_path, read_access_mode) != 0)
++      if (g_strcmp0 (xdp_app_info_get_engine (app_info), "io.snapcraft") == 0)
+         {
+-          g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
+-                       "\"%s\" not available for read access via \"%s\"",
+-                       path, proc_path);
+-          return NULL;
++          const char *permissions_id = xdp_app_info_get_permissions_id (app_info);
++          g_auto (GStrv) parts = NULL;
++          g_autofree char *access_result = NULL;
++
++          /* O_PATH only proves the sandbox can name the path. The portal
++           * process cannot see the snap's AppArmor confinement, so ask
++           * snapd whether the snap itself can access the file. */
++          if (permissions_id == NULL || !g_str_has_prefix (permissions_id, "snap."))
++            {
++              g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
++                           "Invalid snap permissions ID \"%s\"",
++                           permissions_id ? permissions_id : "(null)");
++              return NULL;
++            }
++
++          parts = g_strsplit (permissions_id + strlen ("snap."), "_", -1);
++          access_result = xdp_spawn (error, "snap", "routine", "file-access",
++                                     parts[0], path, NULL);
++          if (access_result == NULL)
++            return NULL;
++
++          g_strchomp (access_result);
++          if (g_strcmp0 (access_result, "read-write") == 0)
++            writable = TRUE;
++          else if (g_strcmp0 (access_result, "read-only") != 0)
++            {
++              g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
++                           "\"%s\" not available for read access for snap \"%s\"",
++                           path, parts[0]);
++              return NULL;
++            }
+         }
++      else
++        {
++          int read_access_mode = R_OK;
+ 
+-      if (xdp_app_info_is_host (app_info) || access (proc_path, W_OK) == 0)
+-        writable = TRUE;
++          if (S_ISDIR (st_buf->st_mode))
++            read_access_mode |= X_OK;
++
++          /* Must be able to access the path via the sandbox supplied O_PATH fd,
++             which applies the sandbox side mount options (like readonly). */
++          if (access (proc_path, read_access_mode) != 0)
++            {
++              g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
++                           "\"%s\" not available for read access via \"%s\"",
++                           path, proc_path);
++              return NULL;
++            }
++
++          if (xdp_app_info_is_host (app_info) || access (proc_path, W_OK) == 0)
++            writable = TRUE;
++        }
+     }
+   else /* Regular file with no O_PATH */
+     {

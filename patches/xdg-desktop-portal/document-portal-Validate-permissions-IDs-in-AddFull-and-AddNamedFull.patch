@@ -1,0 +1,61 @@
+Description: Validate permissions IDs in document portal AddFull and AddNamedFull
+Convert the requested app ID to its permissions ID before validation in
+portal_add_full and portal_add_named_full, and validate it with
+xdp_is_valid_permissions_id(). Snap desktop IDs such as firefox_firefox
+have no dot and fail xdp_is_valid_app_id() even though their permissions
+ID (snap.firefox) is valid.
+
+diff --git a/document-portal/document-portal.c b/document-portal/document-portal.c
+--- a/document-portal/document-portal.c
++++ b/document-portal/document-portal.c
+@@ -833,12 +833,13 @@
+   g_variant_get (parameters, "(@ahu&s^a&s)",
+                  &array, &flags, &target_app_id, &permissions);
+ 
+-  if (target_app_id[0] != '\0' &&
+-      !xdp_is_valid_app_id (target_app_id))
++  target_permissions_id = permissions_id_for_app_id (target_app_id);
++  if (target_permissions_id[0] != '\0' &&
++      !xdp_is_valid_permissions_id (target_permissions_id))
+     {
+       g_dbus_method_invocation_return_error (invocation,
+                                              XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+-                                             "'%s' is not a valid app name", target_app_id);
++                                             "'%s' is not a valid app permissions ID", target_permissions_id);
+       return;
+     }
+ 
+@@ -884,7 +885,6 @@
+         fd[i] = -1;
+     }
+ 
+-  target_permissions_id = permissions_id_for_app_id (target_app_id);
+   ids = document_add_full (fd, NULL, NULL, documents_flags, n_args, app_info,
+                            target_permissions_id, target_perms, &error);
+ 
+@@ -1138,12 +1138,13 @@
+       return;
+     }
+ 
+-  if (target_app_id[0] != '\0' &&
+-      !xdp_is_valid_app_id (target_app_id))
++  target_permissions_id = permissions_id_for_app_id (target_app_id);
++  if (target_permissions_id[0] != '\0' &&
++      !xdp_is_valid_permissions_id (target_permissions_id))
+     {
+       g_dbus_method_invocation_return_error (invocation,
+                                              XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+-                                             "'%s' is not a valid app name", target_app_id);
++                                             "'%s' is not a valid app permissions ID", target_permissions_id);
+       return;
+     }
+ 
+@@ -1220,8 +1221,6 @@
+ 
+     XDP_AUTOLOCK (db);
+ 
+-    target_permissions_id = permissions_id_for_app_id (target_app_id);
+-
+     if (as_needed_by_app &&
+         app_has_file_access (target_permissions_id, target_perms, path))
+       {
