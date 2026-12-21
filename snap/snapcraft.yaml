@@ -443,7 +443,6 @@ parts:
         "$CRAFT_PRIME/usr/lib/sysusers.d/gnome-remote-desktop-sysusers.conf" \
         "$CRAFT_PRIME/usr/lib/tmpfiles.d/gnome-remote-desktop-tmpfiles.conf" \
         "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-configuration-daemon" \
-        "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-enable-service" \
         "$CRAFT_PRIME/usr/share/dbus-1/system-services/org.gnome.RemoteDesktop.Configuration.service" \
         "$CRAFT_PRIME/usr/share/dbus-1/system.d/org.gnome.RemoteDesktop.conf" \
         "$CRAFT_PRIME/usr/share/polkit-1/actions/org.gnome.remotedesktop.configure-system-daemon.policy" \
@@ -809,6 +808,10 @@ parts:
         "${CRAFT_PART_INSTALL}/usr/bin/grdctl"
       install -D -m 0755 "${install_root}/usr/libexec/gnome-remote-desktop-daemon" \
         "${CRAFT_PART_INSTALL}/usr/libexec/gnome-remote-desktop-daemon"
+      # grdctl uses this helper in user mode to enable and start the user
+      # unit; it only calls pkexec in the excluded system mode.
+      install -D -m 0755 "${install_root}/usr/libexec/gnome-remote-desktop-enable-service" \
+        "${CRAFT_PART_INSTALL}/usr/libexec/gnome-remote-desktop-enable-service"
       install -D -m 0644 "${install_root}/usr/lib/systemd/user/gnome-remote-desktop.service" \
         "${CRAFT_PART_INSTALL}/usr/lib/systemd/user/gnome-remote-desktop.service"
       install -D -m 0644 "${install_root}/usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.gschema.xml" \
