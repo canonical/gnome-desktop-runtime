@@ -928,6 +928,8 @@ parts:
       dpkg-source --extract "gnome-control-center_${version}.dsc" "${source_dir}"
       patch --strip=1 --directory="${source_dir}" \
         < "${CRAFT_PART_SRC}/patches/gnome-control-center-remote-desktop-session-service.patch"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/gnome-control-center-hide-remote-login.patch"
 
       build_dir="${CRAFT_PART_BUILD}/build"
       rm -rf "${build_dir}"

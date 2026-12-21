@@ -1,0 +1,24 @@
+From: Ubuntu Core Desktop <core-desktop@lists.ubuntu.com>
+Subject: remote-desktop: hide Remote Login in desktop-sharing-only builds
+
+Ubuntu Core Desktop Phase 1 ships only the user-session Desktop Sharing
+daemon. The system Remote Login service and configuration daemon are
+not present, so do not expose a tab that cannot work.
+
+--- a/panels/system/remote-desktop/cc-remote-desktop-page.blp
++++ b/panels/system/remote-desktop/cc-remote-desktop-page.blp
+@@ -42,14 +42,7 @@
+           child: $CcDesktopSharingPage desktop_sharing_page {};
+         }
+ 
+-        Adw.ViewStackPage {
+-          title: _("Remote _Login");
+-          use-underline: true;
+-          icon-name: "org.gnome.Settings-remote-desktop-symbolic";
+-
+-          child: $CcRemoteLoginPage remote_login_page {};
+-        }
+       };
+     };
+   };
+ };
