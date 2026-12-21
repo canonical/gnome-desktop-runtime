@@ -156,6 +156,9 @@ parts:
       - -usr/share/dbus-1/services/org.gnome.Settings.SearchProvider.service
       - -usr/share/dbus-1/services/org.gnome.Shell.Screencast.service
       - -usr/share/dbus-1/services/org.gnome.Terminal.service
+      # gnome-control-center is rebuilt with a patch so System shows the
+      # Remote Desktop page for the user-session service.
+      - -usr/bin/gnome-control-center
       # gnome-remote-desktop is built by gnome-remote-desktop-patched
       # from the Resolute source with the grdctl missing-system-user fix.
       # Keep the binary package only for its dependency closure and
@@ -829,6 +832,122 @@ parts:
       LD_LIBRARY_PATH="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/usr/lib:$CRAFT_PRIME/lib" \
         "$CRAFT_PRIME/usr/bin/glib-compile-schemas" \
         "$CRAFT_PRIME/usr/share/glib-2.0/schemas"
+
+  # gnome-control-center from the Resolute source with the System page
+  # checking the session Remote Desktop unit instead of the absent
+  # system daemon.
+  gnome-control-center-patched:
+    after:
+      - desktop-content
+    plugin: nil
+    source: .
+    build-packages:
+      - blueprint-compiler
+      - build-essential
+      - curl
+      - desktop-file-utils
+      - dpkg-dev
+      - gettext
+      - gnome-settings-daemon-dev
+      - gobject-introspection
+      - gsettings-desktop-schemas-dev
+      - libaccountsservice-dev
+      - libadwaita-1-dev
+      - libcolord-dev
+      - libcolord-gtk4-dev
+      - libcups2-dev
+      - libdrm-dev
+      - libgcr-4-dev
+      - libgdk-pixbuf-2.0-dev
+      - libglib2.0-dev
+      - libgnome-bg-4-dev
+      - libgnome-bluetooth-ui-3.0-dev
+      - libgnome-desktop-4-dev
+      - libgnutls28-dev
+      - libgoa-1.0-dev
+      - libgoa-backend-1.0-dev
+      - libgsound-dev
+      - libgtk-4-dev
+      - libgtop2-dev
+      - libgudev-1.0-dev
+      - libhandy-1-dev
+      - libibus-1.0-dev
+      - libinsights-dev
+      - libjson-glib-dev
+      - libkrb5-dev
+      - libmalcontent-0-dev
+      - libmm-glib-dev
+      - libnm-dev
+      - libnma-gtk4-dev
+      - libpolkit-gobject-1-dev
+      - libpulse-dev
+      - libpwquality-dev
+      - libsecret-1-dev
+      - libsmbclient-dev
+      - libsoup-3.0-dev
+      - libudisks2-dev
+      - libupower-glib-dev
+      - libwacom-dev
+      - libwhoopsie-preferences-dev
+      - libxml2-dev
+      - libxml2-utils
+      - meson
+      - ninja-build
+      - pkg-config
+      - python3
+      - shared-mime-info
+      - tecla
+    override-build: |
+      set -eu
+
+      changelog="${CRAFT_STAGE}/usr/share/doc/gnome-control-center/changelog.Debian.gz"
+      version="$(gzip -dc "${changelog}" | sed -n '1s/^[^(]*(\([^)]*\)).*/\1/p')"
+      version="${version#*:}"
+      if [ -z "${version}" ]; then
+        echo "Could not determine the staged gnome-control-center version" >&2
+        exit 1
+      fi
+
+      source_version="$(printf '%s\n' "${version}" | cut -d- -f1)"
+      source_url="https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-control-center"
+      cd "${CRAFT_PART_BUILD}"
+      curl --fail --location --silent --show-error \
+        "${source_url}/gnome-control-center_${version}.dsc" \
+        --output "gnome-control-center_${version}.dsc"
+      curl --fail --location --silent --show-error \
+        "${source_url}/gnome-control-center_${source_version}.orig.tar.xz" \
+        --output "gnome-control-center_${source_version}.orig.tar.xz"
+      curl --fail --location --silent --show-error \
+        "${source_url}/gnome-control-center_${version}.debian.tar.xz" \
+        --output "gnome-control-center_${version}.debian.tar.xz"
+
+      source_dir="${CRAFT_PART_BUILD}/source"
+      rm -rf "${source_dir}"
+      dpkg-source --extract "gnome-control-center_${version}.dsc" "${source_dir}"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/gnome-control-center-remote-desktop-session-service.patch"
+
+      build_dir="${CRAFT_PART_BUILD}/build"
+      rm -rf "${build_dir}"
+      meson setup "${build_dir}" "${source_dir}" \
+        --prefix=/usr \
+        --libexecdir=libexec \
+        --sysconfdir=/etc \
+        --buildtype=release \
+        -Ddocumentation=false \
+        -Dtests=false \
+        -Dmalcontent=true \
+        -Dlocation-services=enabled \
+        -Dprivileged_group=sudo \
+        -Dsnap=true \
+        -Dibus=true \
+        -Ddeprecated-declarations=disabled
+      meson compile -C "${build_dir}"
+      install_root="${CRAFT_PART_BUILD}/install"
+      rm -rf "${install_root}"
+      DESTDIR="${install_root}" meson install --no-rebuild -C "${build_dir}"
+      install -D -m 0755 "${install_root}/usr/bin/gnome-control-center" \
+        "${CRAFT_PART_INSTALL}/usr/bin/gnome-control-center"
 
   # gjs 1.88.0 with the low-memory GMemoryMonitor handler deferring its GC
   # to the thread that owns the JS runtime. The stock handler calls
