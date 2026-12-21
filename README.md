@@ -56,4 +56,38 @@ manager. It exports the PipeWire socket through the `pipewire` slot, and the
 desktop session connects its portal and screencast services to that slot.
 WirePlumber connects to the desktop session's portal permission store.
 
+The `cups-pk-helper` app runs `cups-pk-helper-mechanism` as a system-bus
+daemon (`org.opensuse.CupsPkHelper.Mechanism`) for the Settings Printers
+admin path. Its `cups-pk-helper-dbus` slot provides D-Bus activation and
+name ownership, while the custom `cups-pk-helper` interface slot supplies
+the daemon's API receive/send AppArmor rules. Its polkit action XML is
+delivered through the snap's `polkit` plug
+(`meta/polkit/polkit.org.opensuse.cupspkhelper.mechanism.policy`), and its
+`cups-control` plug connects it to cupsd, and its `network` plug lets
+libcups resolve the IPP service hostname and open its inet socket. The
+staged `/usr/share/polkit-1/actions` copy and the deb's D-Bus activation and
+system-bus policy files are removed during priming. Behavior delta: snapd's
+D-Bus activation runs the helper as confined root instead of the deb's
+`User=cups-pk-helper`. The stock policy's
+`org.freedesktop.policykit.owner` annotation (`unix-user:cups-pk-helper`) is
+kept unchanged; polkitd trusts uid 0 callers anyway, and snapd's policy
+validator accepts the annotation.
+
+The runtime also carries `system-config-printer-common`'s D-Bus service
+payload (the `cupshelpers`/`cups` Python modules and `scp-dbus-service`)
+for the session snap's `org.fedoraproject.Config.Printing` app used by
+the Settings Printers add flow, and `libcupsfilters2-common`'s
+`/usr/share/cups/data/testprint` used by the Printers panel Test Page.
+The staged D-Bus activation and `com.redhat.*` system-bus policy files
+are pruned during priming. `scp-dbus-service.py` is patched to wrap
+`ppdnamelist` in `list()` before indexing it, guarding against Python 3's
+non-subscriptable `dict_keys` when `cupshelpers` cannot load
+`preferreddrivers.xml`. `cupspk.py`'s `get_object` call passes
+`introspect=False`, avoiding a D-Bus Introspect request to
+cups-pk-helper that the confined client's `cups-control` rule (matched on
+the well-known name) would deny when dbus-python resolves the unique name.
+`asyncpk1.py` gets the same `introspect=False` patch on its `get_object`
+calls, and its `DevicesGet` API probe is short-circuited to the new 4-arg
+API that cups-pk-helper 0.2.6 provides.
+
 Build locally with `./go-build`.

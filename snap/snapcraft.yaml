@@ -23,6 +23,20 @@ slots:
     content: gnome-desktop-runtime
     interface: content
     read: ["."]
+  # Activation + name ownership for the cups-pk-helper mechanism daemon:
+  # snapd writes the /var/lib/snapd/dbus-1/system-services entry and the
+  # /etc/dbus-1/system.d conf (root may own the name) for this slot; the
+  # cups-pk-helper app activates on it.
+  cups-pk-helper-dbus:
+    interface: dbus
+    bus: system
+    name: org.opensuse.CupsPkHelper.Mechanism
+  # Interface-specific policy slot (daemon API receive/send rules on path
+  # / for org.opensuse.CupsPkHelper.Mechanism), defined in the snapd fork.
+  # Clients reach the helper through cups-control, not a dbus-slot plug,
+  # so the generic dbus slot cannot supply these peer-less rules.
+  cups-pk-helper:
+    interface: cups-pk-helper
 
 layout:
   /usr/share/gnome-session:
@@ -49,9 +63,39 @@ apps:
     plugs:
       - systemd-user-control
 
+  # CUPS administration helper for Settings > Printers. snapd's D-Bus
+  # activation runs it as confined root instead of the deb's
+  # User=cups-pk-helper; its action XML is delivered through the polkit
+  # plug (meta/polkit/), it reaches cupsd through cups-control, and the
+  # cups-pk-helper interface slot supplies its daemon API receive/send
+  # rules.
+  cups-pk-helper:
+    command: usr/libexec/cups-pk-helper-mechanism
+    daemon: dbus
+    daemon-scope: system
+    activates-on:
+      - cups-pk-helper-dbus
+    plugs:
+      - polkit
+      - cups-control
+      # libcups resolves the IPP service hostname through nsswitch/
+      # resolv.conf and opens an inet dgram socket; the network interface
+      # supplies nameservice/stub-resolv.conf and socket rules.
+      - network
+    slots:
+      - cups-pk-helper
+
 plugs:
   systemd-user-control:
     interface: systemd-user-control
+  # Polkit authorization for the cups-pk-helper daemon. The action XML
+  # is delivered to /usr/share/polkit-1/actions on connection; snapd
+  # requires it at meta/polkit/<plug>.*.policy.
+  polkit:
+    action-prefix: org.opensuse.cupspkhelper.mechanism
+  # Lets the cups-pk-helper mechanism reach cupsd's control socket.
+  cups-control:
+    interface: cups-control
 
 parts:
   desktop-content:
@@ -162,6 +206,19 @@ parts:
       - gnome-shell-extension-ubuntu-dock
       - gnome-shell-extension-ubuntu-tiling-assistant
       - gnome-control-center
+      # Provides usr/libexec/cups-pk-helper-mechanism and its polkit
+      # action XML; the runtime runs the mechanism as the system-bus
+      # cups-pk-helper app. libcups2t64 is already staged for the GTK
+      # print backend, and libpolkit-gobject/libglib come from the base.
+      - cups-pk-helper
+      # system-config-printer's D-Bus service payload for the Settings
+      # Printers add flow (GetBestDrivers/GroupPhysicalDevices), run by
+      # the session snap as org.fedoraproject.Config.Printing. Pulls
+      # python3-cupshelpers, python3-cups, python3-cairo and
+      # gir1.2-notify-0.7. libcupsfilters2-common provides
+      # /usr/share/cups/data/testprint, the Printers panel Test Page.
+      - system-config-printer-common
+      - libcupsfilters2-common
       # The OpenVPN auth dialog (the nm-openvpn-client part) links the
       # GTK3 libnma; g-c-c itself only uses libnma-gtk4, which comes in
       # transitively with gnome-control-center.
@@ -276,6 +333,76 @@ parts:
         "$CRAFT_PRIME/usr/bin/cd-iccdump" \
         "$CRAFT_PRIME/usr/bin/cd-it8"
       rm -f "$CRAFT_PRIME/usr/share/dbus-1/interfaces/org.freedesktop.ColorManager"*.xml
+
+      # cups-pk-helper-mechanism is the system-bus admin helper used by
+      # Settings > Printers. It stays in the content snap and runs as the
+      # snap system daemon app cups-pk-helper; the stock deb's D-Bus
+      # activation/system policy files and /usr/share/polkit-1/actions
+      # copy are inert below /snap/gnome-desktop-runtime. Deliver the
+      # action XML through snapd's polkit plug instead (snapd requires it
+      # at meta/polkit/<plug>.*.policy) and drop the staged copies. The
+      # resolute package ships no systemd unit, sysusers or tmpfiles
+      # entries.
+      install -D -m 0644 \
+        "$CRAFT_PRIME/usr/share/polkit-1/actions/org.opensuse.cupspkhelper.mechanism.policy" \
+        "$CRAFT_PRIME/meta/polkit/polkit.org.opensuse.cupspkhelper.mechanism.policy"
+      rm -f "$CRAFT_PRIME/usr/share/polkit-1/actions/org.opensuse.cupspkhelper.mechanism.policy" \
+        "$CRAFT_PRIME/usr/share/dbus-1/system-services/org.opensuse.CupsPkHelper.Mechanism.service" \
+        "$CRAFT_PRIME/etc/dbus-1/system.d/org.opensuse.CupsPkHelper.Mechanism.conf"
+
+      # system-config-printer's D-Bus activation and system-bus policy
+      # files are inert in the content snap; the session snap runs the
+      # service as org.fedoraproject.Config.Printing through its own
+      # vendored base .service file. Keep the Python modules,
+      # scp-dbus-service, share/system-config-printer, typelibs and the
+      # cups testprint data.
+      rm -f "$CRAFT_PRIME/usr/share/dbus-1/services/org.fedoraproject.Config.Printing.service" \
+        "$CRAFT_PRIME/etc/dbus-1/system.d/com.redhat.NewPrinterNotification.conf" \
+        "$CRAFT_PRIME/etc/dbus-1/system.d/com.redhat.PrinterDriversInstaller.conf"
+
+      # cupshelpers' orderPPDNamesByPreference returns dict_keys instead
+      # of a list when preferreddrivers.xml is unavailable, which makes
+      # scp-dbus-service.py's ppdnamelist[0] raise TypeError on Python 3.
+      # Wrap it in list() defensively; the session wrapper also points
+      # CUPSHELPERS_XMLDIR at the content snap's etc/cupshelpers.
+      scp_service="$CRAFT_PRIME/usr/share/system-config-printer/scp-dbus-service.py"
+      sed -i 's/ppdname = ppdnamelist\[0\]/ppdname = list(ppdnamelist)[0]/' "$scp_service"
+      grep -qF 'ppdname = list(ppdnamelist)[0]' "$scp_service"
+
+      # dbus-python's get_object introspects by default, and the
+      # Introspect call resolves to cups-pk-helper's unique name (:1.xxx),
+      # which the confined client's cups-control rule (matched on the
+      # well-known name) denies. The helper methods actually used are
+      # still allowed by cups-control, so skip introspection.
+      cupspk="$CRAFT_PRIME/usr/share/system-config-printer/cupspk.py"
+      sed -i 's/get_object(CUPS_PK_NAME, CUPS_PK_PATH)/get_object(CUPS_PK_NAME, CUPS_PK_PATH, introspect=False)/' "$cupspk"
+      grep -qF 'get_object(CUPS_PK_NAME, CUPS_PK_PATH, introspect=False)' "$cupspk"
+
+      # asyncpk1.py also calls get_object on the helper, and the first
+      # PK1Connection introspects it to detect whether DevicesGet has 4
+      # args. Avoid all Introspect calls for the same unique-name denial
+      # reason as cupspk.py. cups-pk-helper 0.2.6's DevicesGet has 4
+      # input args (timeout, limit, include_schemes, exclude_schemes),
+      # so take the new-API path directly without the Introspect probe.
+      asyncpk1="$CRAFT_PRIME/usr/share/system-config-printer/asyncpk1.py"
+      sed -i 's/get_object(CUPS_PK_NAME, CUPS_PK_PATH)/get_object(CUPS_PK_NAME, CUPS_PK_PATH, introspect=False)/g' "$asyncpk1"
+      python3 - "$asyncpk1" <<'PY'
+      import sys
+      path = sys.argv[1]
+      with open(path) as f:
+          text = f.read()
+      old = "        if _DevicesGet_uses_new_api is None and self._system_bus:\n"
+      new = ("        if _DevicesGet_uses_new_api is None:\n"
+             "            _DevicesGet_uses_new_api = True\n"
+             "        if False and self._system_bus:\n")
+      assert old in text, "asyncpk1 DevicesGet check not found"
+      with open(path, "w") as f:
+          f.write(text.replace(old, new, 1))
+      PY
+      grep -qF 'get_object(CUPS_PK_NAME, CUPS_PK_PATH, introspect=False)' "$asyncpk1"
+      grep -qF '_DevicesGet_uses_new_api = True' "$asyncpk1"
+      grep -qF 'if False and self._system_bus:' "$asyncpk1"
+      python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$asyncpk1"
 
       install -d "$CRAFT_PRIME/usr/bin"
       ln -sfn ../lib/cargo/bin/coreutils/dircolors \
