@@ -206,6 +206,11 @@ parts:
       - gnome-shell-extension-ubuntu-dock
       - gnome-shell-extension-ubuntu-tiling-assistant
       - gnome-control-center
+      # User-session Desktop Sharing (RDP). The system-level Remote
+      # Login daemon, configuration service, D-Bus/Polkit policy and
+      # headless/handover units are removed in override-prime; only the
+      # user daemon, grdctl, schemas and shared data are kept.
+      - gnome-remote-desktop
       # Provides usr/libexec/cups-pk-helper-mechanism and its polkit
       # action XML; the runtime runs the mechanism as the system-bus
       # cups-pk-helper app. libcups2t64 is already staged for the GTK
@@ -403,6 +408,27 @@ parts:
       grep -qF '_DevicesGet_uses_new_api = True' "$asyncpk1"
       grep -qF 'if False and self._system_bus:' "$asyncpk1"
       python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$asyncpk1"
+
+      # GNOME Remote Desktop Phase 1 is Desktop Sharing only: keep the
+      # user daemon, grdctl, schemas and shared data. Drop the system
+      # daemon, configuration service, system D-Bus/Polkit policy,
+      # sysusers/tmpfiles entries and the headless/handover user units.
+      rm -f "$CRAFT_PRIME/usr/lib/systemd/system/gnome-remote-desktop.service" \
+        "$CRAFT_PRIME/usr/lib/systemd/system/gnome-remote-desktop-configuration.service" \
+        "$CRAFT_PRIME/usr/lib/systemd/user/gnome-remote-desktop-handover.service" \
+        "$CRAFT_PRIME/usr/lib/systemd/user/gnome-remote-desktop-headless.service" \
+        "$CRAFT_PRIME/usr/lib/sysusers.d/gnome-remote-desktop-sysusers.conf" \
+        "$CRAFT_PRIME/usr/lib/tmpfiles.d/gnome-remote-desktop-tmpfiles.conf" \
+        "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-configuration-daemon" \
+        "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-enable-service" \
+        "$CRAFT_PRIME/usr/share/dbus-1/system-services/org.gnome.RemoteDesktop.Configuration.service" \
+        "$CRAFT_PRIME/usr/share/dbus-1/system.d/org.gnome.RemoteDesktop.conf" \
+        "$CRAFT_PRIME/usr/share/polkit-1/actions/org.gnome.remotedesktop.configure-system-daemon.policy" \
+        "$CRAFT_PRIME/usr/share/polkit-1/actions/org.gnome.remotedesktop.enable-system-daemon.policy" \
+        "$CRAFT_PRIME/usr/share/polkit-1/rules.d/20-gnome-remote-desktop.rules"
+      test -f "$CRAFT_PRIME/usr/lib/systemd/user/gnome-remote-desktop.service"
+      test -x "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-daemon"
+      test -x "$CRAFT_PRIME/usr/bin/grdctl"
 
       install -d "$CRAFT_PRIME/usr/bin"
       ln -sfn ../lib/cargo/bin/coreutils/dircolors \
