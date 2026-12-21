@@ -156,6 +156,29 @@ parts:
       - -usr/share/dbus-1/services/org.gnome.Settings.SearchProvider.service
       - -usr/share/dbus-1/services/org.gnome.Shell.Screencast.service
       - -usr/share/dbus-1/services/org.gnome.Terminal.service
+      # gnome-remote-desktop is built by gnome-remote-desktop-patched
+      # from the Resolute source with the grdctl missing-system-user fix.
+      # Keep the binary package only for its dependency closure and
+      # version, and exclude every payload path it would contribute.
+      - -usr/bin/grdctl
+      - -usr/libexec/gnome-remote-desktop-daemon
+      - -usr/libexec/gnome-remote-desktop-configuration-daemon
+      - -usr/libexec/gnome-remote-desktop-enable-service
+      - -usr/lib/systemd/system/gnome-remote-desktop.service
+      - -usr/lib/systemd/system/gnome-remote-desktop-configuration.service
+      - -usr/lib/systemd/user/gnome-remote-desktop.service
+      - -usr/lib/systemd/user/gnome-remote-desktop-handover.service
+      - -usr/lib/systemd/user/gnome-remote-desktop-headless.service
+      - -usr/lib/sysusers.d/gnome-remote-desktop-sysusers.conf
+      - -usr/lib/tmpfiles.d/gnome-remote-desktop-tmpfiles.conf
+      - -usr/share/gnome-remote-desktop
+      - -usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.gschema.xml
+      - -usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.enums.xml
+      - -usr/share/dbus-1/system-services/org.gnome.RemoteDesktop.Configuration.service
+      - -usr/share/dbus-1/system.d/org.gnome.RemoteDesktop.conf
+      - -usr/share/polkit-1/actions/org.gnome.remotedesktop.configure-system-daemon.policy
+      - -usr/share/polkit-1/actions/org.gnome.remotedesktop.enable-system-daemon.policy
+      - -usr/share/polkit-1/rules.d/20-gnome-remote-desktop.rules
     stage-packages:
       # desktop-packages
       - fonts-ubuntu
@@ -426,10 +449,6 @@ parts:
         "$CRAFT_PRIME/usr/share/polkit-1/actions/org.gnome.remotedesktop.configure-system-daemon.policy" \
         "$CRAFT_PRIME/usr/share/polkit-1/actions/org.gnome.remotedesktop.enable-system-daemon.policy" \
         "$CRAFT_PRIME/usr/share/polkit-1/rules.d/20-gnome-remote-desktop.rules"
-      test -f "$CRAFT_PRIME/usr/lib/systemd/user/gnome-remote-desktop.service"
-      test -x "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-daemon"
-      test -x "$CRAFT_PRIME/usr/bin/grdctl"
-
       install -d "$CRAFT_PRIME/usr/bin"
       ln -sfn ../lib/cargo/bin/coreutils/dircolors \
         "$CRAFT_PRIME/usr/bin/dircolors"
@@ -698,6 +717,115 @@ parts:
       install -D -m 0755 \
         "${install_root}/usr/libexec/xdg-desktop-portal" \
         "${CRAFT_PART_INSTALL}/usr/libexec/xdg-desktop-portal"
+
+  # GNOME Remote Desktop from the Resolute source, carrying the grdctl
+  # fix for deployments without the system daemon user. Only the Phase 1
+  # desktop-sharing payload is installed.
+  gnome-remote-desktop-patched:
+    after:
+      - desktop-content
+    plugin: nil
+    source: .
+    build-packages:
+      - build-essential
+      - curl
+      - dpkg-dev
+      - freerdp3-dev
+      - glslc
+      - libcairo2-dev
+      - libdbus-1-dev
+      - libdrm-dev
+      - libei-dev
+      - libepoxy-dev
+      - libffmpeg-nvenc-dev
+      - libfuse3-dev
+      - libgbm-dev
+      - libglib2.0-dev
+      - libgudev-1.0-dev
+      - libkrb5-dev
+      - libnotify-dev
+      - libopus-dev
+      - libpipewire-0.3-dev
+      - libpolkit-gobject-1-dev
+      - libsecret-1-dev
+      - libsystemd-dev
+      - libtss2-dev
+      - libva-dev
+      - libvulkan-dev
+      - libxkbcommon-dev
+      - meson
+      - ninja-build
+      - pkg-config
+      - spirv-tools
+      - systemd-dev
+    override-build: |
+      set -eu
+
+      changelog="${CRAFT_STAGE}/usr/share/doc/gnome-remote-desktop/changelog.Debian.gz"
+      version="$(gzip -dc "${changelog}" | sed -n '1s/^[^(]*(\([^)]*\)).*/\1/p')"
+      if [ -z "${version}" ]; then
+        echo "Could not determine the staged gnome-remote-desktop version" >&2
+        exit 1
+      fi
+
+      source_version="$(printf '%s\n' "${version}" | cut -d- -f1)"
+      source_url="https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-remote-desktop"
+      cd "${CRAFT_PART_BUILD}"
+      curl --fail --location --silent --show-error \
+        "${source_url}/gnome-remote-desktop_${version}.dsc" \
+        --output "gnome-remote-desktop_${version}.dsc"
+      curl --fail --location --silent --show-error \
+        "${source_url}/gnome-remote-desktop_${source_version}.orig.tar.xz" \
+        --output "gnome-remote-desktop_${source_version}.orig.tar.xz"
+      curl --fail --location --silent --show-error \
+        "${source_url}/gnome-remote-desktop_${version}.debian.tar.xz" \
+        --output "gnome-remote-desktop_${version}.debian.tar.xz"
+
+      source_dir="${CRAFT_PART_BUILD}/source"
+      rm -rf "${source_dir}"
+      dpkg-source --extract "gnome-remote-desktop_${version}.dsc" "${source_dir}"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/grdctl-missing-system-user.patch"
+
+      build_dir="${CRAFT_PART_BUILD}/build"
+      rm -rf "${build_dir}"
+      meson setup "${build_dir}" "${source_dir}" \
+        --prefix=/usr \
+        --libexecdir=libexec \
+        --sysconfdir=/etc \
+        --buildtype=release \
+        -Drdp=true \
+        -Dvnc=false \
+        -Dfdk_aac=false \
+        -Dtests=false \
+        -Dman=false \
+        -Dsystemd_user_unit_dir=/usr/lib/systemd/user
+      meson compile -C "${build_dir}"
+      install_root="${CRAFT_PART_BUILD}/install"
+      rm -rf "${install_root}"
+      DESTDIR="${install_root}" meson install --no-rebuild -C "${build_dir}"
+
+      install -D -m 0755 "${install_root}/usr/bin/grdctl" \
+        "${CRAFT_PART_INSTALL}/usr/bin/grdctl"
+      install -D -m 0755 "${install_root}/usr/libexec/gnome-remote-desktop-daemon" \
+        "${CRAFT_PART_INSTALL}/usr/libexec/gnome-remote-desktop-daemon"
+      install -D -m 0644 "${install_root}/usr/lib/systemd/user/gnome-remote-desktop.service" \
+        "${CRAFT_PART_INSTALL}/usr/lib/systemd/user/gnome-remote-desktop.service"
+      install -D -m 0644 "${install_root}/usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.gschema.xml" \
+        "${CRAFT_PART_INSTALL}/usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.gschema.xml"
+      install -D -m 0644 "${install_root}/usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.enums.xml" \
+        "${CRAFT_PART_INSTALL}/usr/share/glib-2.0/schemas/org.gnome.desktop.remote-desktop.enums.xml"
+      cp -a "${install_root}/usr/share/gnome-remote-desktop" \
+        "${CRAFT_PART_INSTALL}/usr/share/"
+    override-prime: |
+      craftctl default
+
+      test -f "$CRAFT_PRIME/usr/lib/systemd/user/gnome-remote-desktop.service"
+      test -x "$CRAFT_PRIME/usr/libexec/gnome-remote-desktop-daemon"
+      test -x "$CRAFT_PRIME/usr/bin/grdctl"
+      LD_LIBRARY_PATH="$CRAFT_PRIME/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_PRIME/usr/lib:$CRAFT_PRIME/lib" \
+        "$CRAFT_PRIME/usr/bin/glib-compile-schemas" \
+        "$CRAFT_PRIME/usr/share/glib-2.0/schemas"
 
   # gjs 1.88.0 with the low-memory GMemoryMonitor handler deferring its GC
   # to the thread that owns the JS runtime. The stock handler calls

@@ -1,0 +1,18 @@
+From: Ubuntu Core Desktop <core-desktop@lists.ubuntu.com>
+Subject: grdctl: handle a missing gnome-remote-desktop system user
+
+The system daemon's user is not present in Phase 1 desktop-sharing-only
+deployments. getpwnam() returns NULL there and the unconditional
+dereference crashes grdctl before it can configure the user daemon.
+
+--- a/src/grd-ctl.c
++++ b/src/grd-ctl.c
+@@ -1155,7 +1155,7 @@ main (int argc,
+     }
+ 
+   pw = getpwnam (GRD_USERNAME);
+-  if (geteuid () == pw->pw_uid)
++  if (pw != NULL && geteuid () == pw->pw_uid)
+     runtime_mode = GRD_RUNTIME_MODE_SYSTEM;
+ 
+   settings = create_settings (runtime_mode);
