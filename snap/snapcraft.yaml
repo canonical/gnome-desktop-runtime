@@ -788,6 +788,8 @@ parts:
       dpkg-source --extract "gnome-remote-desktop_${version}.dsc" "${source_dir}"
       patch --strip=1 --directory="${source_dir}" \
         < "${CRAFT_PART_SRC}/patches/grdctl-missing-system-user.patch"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/gnome-remote-desktop-fuse-clipboard-nonfatal.patch"
 
       build_dir="${CRAFT_PART_BUILD}/build"
       rm -rf "${build_dir}"

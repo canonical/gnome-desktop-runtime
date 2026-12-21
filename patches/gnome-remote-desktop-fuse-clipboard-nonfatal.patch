@@ -1,0 +1,82 @@
+--- a/src/grd-rdp-fuse-clipboard.c
++++ b/src/grd-rdp-fuse-clipboard.c
+@@ -230,6 +230,9 @@
+   FuseFile *child;
+   GList *l;
+ 
++  if (!rdp_fuse_clipboard->fuse_handle)
++    return;
++
+   for (l = fuse_file->children; l; l = l->next)
+     {
+       child = l->data;
+@@ -303,7 +306,7 @@
+    * operations with -ENOENT until the invalidation process is complete.
+    */
+   g_list_foreach (steal_context.fuse_files, invalidate_inode, rdp_fuse_clipboard);
+-  if (clip_data_dir)
++  if (clip_data_dir && rdp_fuse_clipboard->fuse_handle)
+     {
+       fuse_lowlevel_notify_delete (rdp_fuse_clipboard->fuse_handle,
+                                    rdp_fuse_clipboard->root_dir->ino,
+@@ -1343,7 +1346,13 @@
+ 
+   if (fuse_session_mount (rdp_fuse_clipboard->fuse_handle,
+                           rdp_fuse_clipboard->mount_path))
+-    g_error ("[FUSE Clipboard] Failed to mount FUSE filesystem");
++    {
++      g_warning ("[FUSE Clipboard] Failed to mount FUSE filesystem; "
++                 "clipboard file transfer disabled");
++      g_clear_pointer (&rdp_fuse_clipboard->fuse_handle, fuse_session_destroy);
++      grd_sync_point_complete (&rdp_fuse_clipboard->sync_point_start, TRUE);
++      return NULL;
++    }
+ 
+   fuse_daemonize (1);
+ 
+@@ -1411,26 +1420,27 @@
+ 
+   if (rdp_fuse_clipboard->fuse_thread)
+     {
+-      struct stat attr;
+-
+-      g_assert (rdp_fuse_clipboard->fuse_handle);
+-
+-      clear_all_selections (rdp_fuse_clipboard);
++      if (rdp_fuse_clipboard->fuse_handle)
++        {
++          struct stat attr;
+ 
+-      g_debug ("[FUSE Clipboard] Stopping FUSE thread");
+-      fuse_session_exit (rdp_fuse_clipboard->fuse_handle);
+-      dismiss_all_requests (rdp_fuse_clipboard);
+-      grd_sync_point_complete (&rdp_fuse_clipboard->sync_point_stop, TRUE);
++          clear_all_selections (rdp_fuse_clipboard);
+ 
+-      /**
+-       * FUSE does not immediately stop the session after fuse_session_exit() has
+-       * been called.
+-       * Instead, it waits on a new operation. Upon retrieving this new
+-       * operation, it checks the exit flag and then stops the session loop.
+-       * So, trigger a FUSE operation by poking at the FUSE root dir to
+-       * effectively stop the session.
+-       */
+-      stat (rdp_fuse_clipboard->mount_path, &attr);
++          g_debug ("[FUSE Clipboard] Stopping FUSE thread");
++          fuse_session_exit (rdp_fuse_clipboard->fuse_handle);
++          dismiss_all_requests (rdp_fuse_clipboard);
++          grd_sync_point_complete (&rdp_fuse_clipboard->sync_point_stop, TRUE);
++
++          /**
++           * FUSE does not immediately stop the session after fuse_session_exit() has
++           * been called.
++           * Instead, it waits on a new operation. Upon retrieving this new
++           * operation, it checks the exit flag and then stops the session loop.
++           * So, trigger a FUSE operation by poking at the FUSE root dir to
++           * effectively stop the session.
++           */
++          stat (rdp_fuse_clipboard->mount_path, &attr);
++        }
+ 
+       g_debug ("[FUSE Clipboard] Waiting on FUSE thread");
+       g_clear_pointer (&rdp_fuse_clipboard->fuse_thread, g_thread_join);
