@@ -847,7 +847,9 @@ parts:
 
   # gnome-control-center from the Resolute source with the System page
   # checking the session Remote Desktop unit instead of the absent
-  # system daemon.
+  # system daemon.  The snap permission rows request interface changes
+  # on a worker thread so a pending polkit authorization cannot block
+  # the GTK main loop.
   gnome-control-center-patched:
     after:
       - desktop-content
@@ -940,6 +942,8 @@ parts:
         < "${CRAFT_PART_SRC}/patches/gnome-control-center-remote-desktop-session-service.patch"
       patch --strip=1 --directory="${source_dir}" \
         < "${CRAFT_PART_SRC}/patches/gnome-control-center-hide-remote-login.patch"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/gnome-control-center-snap-permissions-async.patch"
 
       build_dir="${CRAFT_PART_BUILD}/build"
       rm -rf "${build_dir}"
