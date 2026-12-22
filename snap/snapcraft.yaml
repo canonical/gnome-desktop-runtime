@@ -102,6 +102,10 @@ parts:
     plugin: nil
     stage:
       - -usr/libexec/xdg-desktop-portal
+      # The patched xdg-desktop-portal part also rebuilds the document
+      # portal for the confined session frontend; exclude the deb copy so
+      # craft-parts does not see two versions of the same file.
+      - -usr/libexec/xdg-document-portal
       # libgjs is rebuilt from source by gjs-patched to carry the
       # low-memory GC threading fix; the deb's copy must not be staged as
       # well, or craft-parts rejects the collision.
