@@ -1,0 +1,15 @@
+--- a/panels/applications/cc-applications-panel.c
++++ b/panels/applications/cc-applications-panel.c
+@@ -1112,6 +1112,12 @@
+           json_array_add_object_element (available_slots, slot);
+         }
+ 
++      /* Skip plugs whose interface has no slot on this system, such as
++       * gsettings on Ubuntu Core; a row with no candidate slot would
++       * show an empty combo box that cannot change anything. */
++      if (json_array_get_length (available_slots) == 0)
++        continue;
++
+       row = cc_snap_row_new (cc_panel_get_cancellable (CC_PANEL (self)), plug, available_slots);
+       adw_preferences_group_add (self->permissions_group, GTK_WIDGET (row));
+       self->snap_permission_rows = g_list_prepend (self->snap_permission_rows, row);

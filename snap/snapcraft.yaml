@@ -849,7 +849,7 @@ parts:
   # checking the session Remote Desktop unit instead of the absent
   # system daemon.  The snap permission rows request interface changes
   # on a worker thread so a pending polkit authorization cannot block
-  # the GTK main loop.
+  # the GTK main loop, and plugs with no candidate slot are hidden.
   gnome-control-center-patched:
     after:
       - desktop-content
@@ -944,6 +944,8 @@ parts:
         < "${CRAFT_PART_SRC}/patches/gnome-control-center-hide-remote-login.patch"
       patch --strip=1 --directory="${source_dir}" \
         < "${CRAFT_PART_SRC}/patches/gnome-control-center-snap-permissions-async.patch"
+      patch --strip=1 --directory="${source_dir}" \
+        < "${CRAFT_PART_SRC}/patches/gnome-control-center-hide-zero-slot-snap-rows.patch"
 
       build_dir="${CRAFT_PART_BUILD}/build"
       rm -rf "${build_dir}"
