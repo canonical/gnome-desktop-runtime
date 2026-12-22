@@ -10,12 +10,16 @@ Use the requesting app's permissions ID when registering selected files
 with the document portal. Permit AddNamedFull only for the confined session
 frontend, whose Documents D-Bus plug is assigned only to that frontend.
 Open selected files with the access mode requested by FileChooser so
-writable document grants are backed by a writable descriptor.
+writable document grants are backed by a writable descriptor; open
+directories read-only and let the trusted session frontend grant a
+writable directory document when the directory itself is writable.
 
 diff --git a/src/settings.c b/src/settings.c
 --- a/src/settings.c
 +++ b/src/settings.c
-@@ -333,5 +333,5 @@ init_settings (XdpContext *context)
+@@ -331,7 +331,7 @@
+ 
+       impl_proxy =
          xdp_dbus_impl_settings_proxy_new_sync (connection,
 -                                               G_DBUS_PROXY_FLAGS_NONE,
 +                                               G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION,
@@ -25,7 +29,9 @@ diff --git a/src/settings.c b/src/settings.c
 diff --git a/src/inhibit.c b/src/inhibit.c
 --- a/src/inhibit.c
 +++ b/src/inhibit.c
-@@ -585,5 +585,5 @@ init_inhibit (XdpContext *context)
+@@ -582,7 +582,7 @@
+     return;
+ 
    impl = xdp_dbus_impl_inhibit_proxy_new_sync (connection,
 -                                               G_DBUS_PROXY_FLAGS_NONE,
 +                                               G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION,
@@ -35,7 +41,9 @@ diff --git a/src/inhibit.c b/src/inhibit.c
 diff --git a/src/email.c b/src/email.c
 --- a/src/email.c
 +++ b/src/email.c
-@@ -367,5 +367,5 @@ init_email (XdpContext *context)
+@@ -366,7 +366,7 @@
+     return;
+ 
    impl = xdp_dbus_impl_email_proxy_new_sync (connection,
 -                                             G_DBUS_PROXY_FLAGS_NONE,
 +                                             G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION,
@@ -54,12 +62,15 @@ diff --git a/src/file-chooser.c b/src/file-chooser.c
  
            if (ruri == NULL)
              {
-@@ -869,4 +869,4 @@ init_file_chooser (XdpContext *context)
+@@ -867,7 +867,7 @@
+     return;
+ 
    impl = xdp_dbus_impl_file_chooser_proxy_new_sync (connection,
 -                                                    G_DBUS_PROXY_FLAGS_NONE,
 +                                                    G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION,
                                                      impl_config->dbus_name,
                                                      DESKTOP_DBUS_PATH,
+                                                     NULL,
 diff --git a/src/xdp-main.c b/src/xdp-main.c
 --- a/src/xdp-main.c
 +++ b/src/xdp-main.c
@@ -116,14 +127,65 @@ diff --git a/src/xdp-main.c b/src/xdp-main.c
 diff --git a/src/xdp-documents.c b/src/xdp-documents.c
 --- a/src/xdp-documents.c
 +++ b/src/xdp-documents.c
-@@ -111,1 +111,2 @@
+@@ -108,7 +108,19 @@
+   if (flags & XDP_DOCUMENT_FLAG_FOR_SAVE)
+     fd = open (dirname, O_CLOEXEC);
+   else
 -    fd = open (path, O_CLOEXEC);
-+    fd = open (path, O_CLOEXEC |
-+               ((flags & XDP_DOCUMENT_FLAG_WRITABLE) ? O_RDWR : O_RDONLY));
++    {
++      int open_flags = O_CLOEXEC;
++
++      /* A directory cannot be opened O_RDWR (EISDIR). The document portal
++       * still grants directory write permission from the trusted portal
++       * frontend after checking the directory is writable. */
++      if ((flags & XDP_DOCUMENT_FLAG_WRITABLE) &&
++          !(flags & XDP_DOCUMENT_FLAG_DIRECTORY))
++        open_flags |= O_RDWR;
++      else
++        open_flags |= O_RDONLY;
++      fd = open (path, open_flags);
++    }
+ 
+   if (fd == -1)
+     {
 diff --git a/document-portal/document-portal.c b/document-portal/document-portal.c
 --- a/document-portal/document-portal.c
 +++ b/document-portal/document-portal.c
-@@ -1098,8 +1098,12 @@ portal_add_named_full (GDBusMethodInvocation *invocation,
+@@ -802,6 +802,13 @@
+   struct stat st_buf;
+   g_autofree gboolean *writable = NULL;
+   int i;
++  /* The session snap's Documents D-Bus plug is assigned only to its portal
++   * frontend. A directory fd cannot carry write access, so accept the
++   * frontend's O_RDONLY directory fd when the directory itself is writable. */
++  gboolean trusted_frontend =
++    xdp_app_info_is_host (app_info) ||
++    g_strcmp0 (permissions_id, "snap.ubuntu-desktop-session") == 0 ||
++    g_strcmp0 (permissions_id, "snap.ubuntu-desktop-session_xdg-desktop-portal") == 0;
+ 
+   g_ptr_array_set_size (paths, n_args + 1);
+   g_ptr_array_set_size (ids, n_args + 1);
+@@ -836,10 +843,15 @@
+ 
+       if (allow_write && !writable[i])
+         {
+-          g_set_error (error,
+-                       XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_NOT_ALLOWED,
+-                       "Not enough permissions");
+-          return NULL;
++          if (is_dir && trusted_frontend && access (path, W_OK) == 0)
++            writable[i] = TRUE;
++          else
++            {
++              g_set_error (error,
++                           XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_NOT_ALLOWED,
++                           "Not enough permissions");
++              return NULL;
++            }
+         }
+ 
+       if (st_buf.st_dev == fuse_dev)
+@@ -1141,7 +1153,13 @@
    filename = g_variant_get_bytestring (filename_v);
  
    /* This is only allowed from the host, or else we could leak existence of files */
@@ -132,8 +194,9 @@ diff --git a/document-portal/document-portal.c b/document-portal/document-portal
 +   * frontend. */
 +  if (!xdp_app_info_is_host (app_info) &&
 +      g_strcmp0 (xdp_app_info_get_permissions_id (app_info),
++                 "snap.ubuntu-desktop-session") != 0 &&
++      g_strcmp0 (xdp_app_info_get_permissions_id (app_info),
 +                 "snap.ubuntu-desktop-session_xdg-desktop-portal") != 0)
      {
        g_dbus_method_invocation_return_error (invocation,
                                               XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_NOT_ALLOWED,
-                                              "Not enough permissions");

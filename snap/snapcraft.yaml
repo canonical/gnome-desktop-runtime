@@ -719,6 +719,12 @@ parts:
       install -D -m 0755 \
         "${install_root}/usr/libexec/xdg-desktop-portal" \
         "${CRAFT_PART_INSTALL}/usr/libexec/xdg-desktop-portal"
+      # The patch also fixes the document portal for the confined session
+      # frontend (trusted AddNamedFull caller and directory grants); install
+      # the rebuilt daemon, not only the frontend binary.
+      install -D -m 0755 \
+        "${install_root}/usr/libexec/xdg-document-portal" \
+        "${CRAFT_PART_INSTALL}/usr/libexec/xdg-document-portal"
 
   # GNOME Remote Desktop from the Resolute source, carrying the grdctl
   # fix for deployments without the system daemon user. Only the Phase 1
