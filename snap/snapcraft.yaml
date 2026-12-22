@@ -955,6 +955,8 @@ parts:
         -Dprivileged_group=sudo \
         -Dsnap=true \
         -Dibus=true \
+        -Dwhoopsie=true \
+        -Dinsights=true \
         -Ddeprecated-declarations=disabled
       meson compile -C "${build_dir}"
       install_root="${CRAFT_PART_BUILD}/install"
